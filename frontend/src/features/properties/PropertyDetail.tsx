@@ -1298,6 +1298,29 @@ function ExclusiveContract({ p, canEdit, nested }: { p: Property; canEdit: boole
   );
 }
 
+/** An object already in work / published without exclusive (Irakli 11-28): «Оформить эксклюзив» turns it on (the agent's
+ * request goes to the operator like any locked field), then the owner's signing link and the contract show here. */
+function ExclusiveCard({ p }: { p: Property }) {
+  const { toast, set } = useProp(p.id);
+  const on = useMutation({
+    mutationFn: () => api.properties.update(p.id, { is_exclusive: true }),
+    onSuccess: (r) => { set(r); toast(r.change_request ? REQUEST_SENT : t('Эксклюзив оформлен — ссылка для собственника ниже')); },
+    onError: (e) => toast(errText(e), true),
+  });
+  const asked = (p.change_requests || []).some((r) => r.kind === 'edit' && r.changes.some((c) => c.field === 'is_exclusive'));
+  return (
+    <Card label={t('Эксклюзив')} title={t('Эксклюзивный договор')}>
+      {p.is_exclusive ? <ExclusiveContract p={p} canEdit /> : (
+        <div className="col gap-sm">
+          <div className="muted" style={{ fontSize: 13 }}>{t('Объект без эксклюзива. Оформите его: собственник получит ссылку и подпишет электронный договор.')}</div>
+          {asked ? <div className="alert alert-info">{t('Запрос на эксклюзив ждёт оператора — после подтверждения здесь появится ссылка для собственника')}</div>
+            : <Button loading={on.isPending} onClick={() => on.mutate()}><FileText size={16} />{t('Оформить эксклюзив')}</Button>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 const NO_ESIGN_PRESETS = ['собственник за границей', 'не пользуется телефоном', 'подписал на бумаге'];
 
 /** «Без электронной подписи» (Irakli 11-18): the owner can't sign by the link → the agent asks the operator, with a
@@ -1404,7 +1427,7 @@ function ReviewStep({ p }: { p: Property }) {
   });
   return (
     <div className="col">
-      {p.is_exclusive && <ExclusiveContract p={p} canEdit={false} />}
+      {p.is_exclusive && <ExclusiveContract p={p} canEdit />}
       <span className="label">{t('Автопроверки')}</span>
       <div className="col gap-sm">
         <div className="row gap-sm"><AiFlagBadges flags={p.ai_flags} />{!p.ai_flags?.owner && !p.ai_flags?.agent_suspect && !p.ai_flags?.duplicate && <span className="muted">{t('Меток ИИ нет')}</span>}</div>
@@ -2022,6 +2045,8 @@ export function PropertyDetail({ id, compact }: { id: number; compact?: boolean 
               {canWork && ['taken', 'call_failed', 'owner_confirmed', 'shoot_scheduled'].includes(p.status) && <OwnerOutcomes p={p} />}
             </Card>
           )}
+          {/* the post generator shows it itself (its exclusive toggle); the operator's review has its own */}
+          {canWork && !['archived', 'rented'].includes(p.status) && !(walkIn || ['shoot_scheduled', 'media_uploaded', 'returned'].includes(p.status)) && !(p.status === 'review' && isStaff) && <ExclusiveCard p={p} />}
           {!['archived', 'rented'].includes(p.status) && <Demand p={p} />}
           {p.status === 'archived' && (
             <div className="alert alert-warn">
