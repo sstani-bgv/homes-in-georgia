@@ -486,13 +486,16 @@ def rich_text(rm) -> tuple[str, list[str]]:
     return "\n".join(lines), list(dict.fromkeys(links))
 
 
-async def channel_posts(client, user, min_id=0, limit=200, photos=3, max_id=0):
+async def channel_posts(client, user, min_id=0, limit=200, photos=3, max_id=0, ids=None):
     """A public channel's posts newer than min_id (older than max_id: paging back) as the operator account reads them
     (no join, nothing marked read) -> [{id, date, text, links, photos: [{id, b64}]}]: the rich ones and the photo posts
-    with a caption."""
+    with a caption. ids: just those messages (a post's id is its captioned message), photos not required
+    (channel_import.reprice re-reads the text)."""
     import base64
     out, albums = [], {}
-    async for m in client.iter_messages(user, limit=limit, min_id=int(min_id or 0), max_id=int(max_id or 0)):
+    msgs = [m for m in await client.get_messages(user, ids=[int(i) for i in ids]) if m] if ids else \
+        [m async for m in client.iter_messages(user, limit=limit, min_id=int(min_id or 0), max_id=int(max_id or 0))]
+    for m in msgs:
         rm = getattr(m, "rich_message", None)
         if rm is not None:
             text, links = rich_text(rm)
@@ -505,14 +508,14 @@ async def channel_posts(client, user, min_id=0, limit=200, photos=3, max_id=0):
                 a.update(text=m.message, id=m.id, date=m.date)
             continue
         out.append({"id": m.id, "date": m.date, "text": text, "links": links, "pics": pics})
-    out += [a for a in albums.values() if a["text"] and a["pics"]]
+    out += [a for a in albums.values() if a["text"] and (a["pics"] or ids)]
     for p in out:
         got = []
         for ph in p.pop("pics")[:photos]:
             if data := await client.download_media(ph, file=bytes):
                 got.append({"id": ph.id, "b64": base64.b64encode(data).decode()})
         p.update(photos=got, date=p["date"].isoformat())
-    return [p for p in out if p["text"] and p["photos"]]
+    return [p for p in out if p["text"] and (p["photos"] or ids)]
 
 
 async def delete_messages(client, chat, ids, album=False):
@@ -631,7 +634,7 @@ def serve_http(client, loop, port):
             try:
                 posts = asyncio.run_coroutine_threadsafe(channel_posts(
                     c, str(p["user"]).lstrip("@"), p.get("min_id") or 0, min(int(p.get("limit") or 200), 500),
-                    min(int(p.get("photos") or 3), 10), p.get("max_id") or 0), loop).result(240)
+                    min(int(p.get("photos") or 3), 10), p.get("max_id") or 0, p.get("ids")), loop).result(240)
                 return self.reply(200, {"ok": True, "posts": posts})
             except Exception as e:  # noqa: BLE001
                 log.warning("userbot /channel %s failed: %r", p.get("user"), e)

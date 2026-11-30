@@ -291,26 +291,30 @@ def import_post(db: Session, channel: str, post: dict) -> str:
     return "created"
 
 
-REPRICE_IDS = 300  # how far back the sale channel's posts are re-read for hand edits (Irakli 11-30: o15231 135k in the post, 130k on the site)
+REPRICE_DAYS = 60  # a channel object's post is re-read for hand edits this long after publishing (Irakli 11-30: o15231 135k in the post, 130k on the site)
 
 
-def reprice(db: Session, channel: str, start: int) -> int:
+def reprice(db: Session, channel: str) -> int:
     """An operator edits a sale post by hand (price 130k -> 135k) and import_post never sees it again («known»): the
     post is the source of truth for a channel-born sale object, so its price follows the post -> how many changed.
-    ponytail: the last REPRICE_IDS ids only, an older edit stays unseen."""
-    r = ask("/channel", {"user": channel, "min_id": max(0, start - REPRICE_IDS), "max_id": 0, "limit": 500, "photos": 1})
-    n = 0
-    for post in (r or {}).get("posts") or []:
-        price = sale_fields(post.get("text") or "")["price"]
-        p = db.scalar(select(Property).where(Property.post_url == f"https://t.me/{channel}/{post['id']}",
-                                             Property.source_type == "channel", Property.status == "published"))
-        if not (price and p and is_sale(p)) or (p.post_fields or {}).get("sale_price") == price and int(p.price or 0) == price:
-            continue
-        old = p.price
-        p.price, p.post_fields = price, {**p.post_fields, "sale_price": price}
-        log_event(db, "property", p.id, "price_from_post", None, label="пост в канале", old=float(old or 0), new=price,
-                  post_url=p.post_url)
-        n += 1
+    Re-reads exactly the posts of the published channel objects (≤ REPRICE_DAYS old), 100 ids a request.
+    ponytail: every pass, no throttle; a thousand objects = ten cheap get_messages calls."""
+    rows = db.scalars(select(Property).where(
+        Property.source_type == "channel", Property.status == "published", Property.published_at >= now() - timedelta(days=REPRICE_DAYS),
+        Property.post_url.like(f"https://t.me/{channel}/%"))).all()
+    by_id = {int(m[1]): p for p in rows if (m := re.search(r"/(\d+)$", p.post_url or "")) and is_sale(p)}
+    ids, n = sorted(by_id), 0
+    for i in range(0, len(ids), 100):
+        r = ask("/channel", {"user": channel, "ids": ids[i:i + 100], "photos": 0})
+        for post in (r or {}).get("posts") or []:
+            price, p = sale_fields(post.get("text") or "")["price"], by_id.get(int(post["id"]))
+            if not (price and p) or (p.post_fields or {}).get("sale_price") == price and int(p.price or 0) == price:
+                continue
+            old = p.price
+            p.price, p.post_fields = price, {**p.post_fields, "sale_price": price}
+            log_event(db, "property", p.id, "price_from_post", None, label="пост в канале", old=float(old or 0), new=price,
+                      post_url=p.post_url)
+            n += 1
     return n
 
 
@@ -336,7 +340,7 @@ def run(db: Session, channel: str = CHANNEL) -> dict:
         site_feed.clear_cache()
         catalog.sync_all(db)
         db.commit()
-    if channel == SALE_CHANNEL and (n := reprice(db, channel, max([start, *(p["id"] for p in got)]))):
+    if channel == SALE_CHANNEL and (n := reprice(db, channel)):
         db.commit()
         counts["repriced"] = n
         from app.services import catalog, site_feed

@@ -40,6 +40,8 @@ def _post(msg, text=TEXT):
 def _fake(monkeypatch, channel_posts, there=None):
     def ask(path, body, timeout=250):
         if path == "/channel":
+            if body.get("ids"):
+                return {"ok": True, "posts": [p for p in channel_posts if p["id"] in body["ids"]]}
             return {"ok": True, "posts": [p for p in channel_posts if p["id"] > body["min_id"]
                                           and (not body["max_id"] or p["id"] < body["max_id"])]}
         return None if there is None else {"ok": True, "ids": [i for i in body["ids"] if i in there]}
@@ -172,7 +174,10 @@ def test_a_hand_edited_sale_post_price_reaches_the_object(db, monkeypatch):
     _fake(monkeypatch, [_post(77600, SALE)])
     CI.run(db, CI.SALE_CHANNEL)
     p = db.query(Property).one()
-    _fake(monkeypatch, [_post(77600, SALE.replace("212.500$", "225.000$"))])  # the operator edited the post
+    # the operator edited the post; 5000 newer posts since: far outside any «last N ids» window
+    _fake(monkeypatch, [_post(77600, SALE.replace("212.500$", "225.000$")), _post(82600, "no object here")])
+    db.add(Event(entity="channel", entity_id=CI.SALE_CHANNEL, action="channel_import", data={"max_id": 82600}))
+    db.commit()
     assert CI.run(db, CI.SALE_CHANNEL) == {"repriced": 1, "located": 0}
     db.expire_all()
     assert (float(p.price), p.post_fields["sale_price"]) == (225000, 225000)
