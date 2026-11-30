@@ -449,7 +449,7 @@ def sync(listings_path="listings.json", dropped_path="raw/dropped_agents.json", 
             vals.update(seller_type=it.get("seller_type") or "owner", last_seen=it.get("seen") or t)
             vals.update({k: json.dumps(it.get(k) or ({} if k == "details" else []), ensure_ascii=False) for k in JSON_COLS},
                         status=status, status_reason=reason, lat=latlng[0], lng=latlng[1],
-                        agent_suspect=int(bool(it.get("agent_suspect"))), updated_at=t)
+                        agent_suspect=int(bool(it.get("agent_suspect")) and it.get("seller_type") != "agency"), updated_at=t)  # «Агентство» is its own label
             if old:
                 c.execute(f"UPDATE listings SET {', '.join(f'{k} = :{k}' for k in vals)} WHERE id = :id", {**vals, "id": it["id"]})
             else:

@@ -143,6 +143,7 @@ class SyncTest(Base):
         with db.tx() as c:
             kinds = dict(c.execute("SELECT id, seller_type FROM listings").fetchall())
         self.assertEqual(kinds, {"mh1": "agency", "mh2": "owner", "mh3": "owner"})
+        self.assertEqual(core.listing("mh1")["agent_suspect"], 0)  # the label, not «похоже на агента» on top of it
 
     def test_moderate_all_and_gone(self):
         rows = [item(f"ss{n}") for n in range(4)] + [item("tg_x_1", "tg:x"), item("fb1", "fb:g"), item("tg1", "agency")]

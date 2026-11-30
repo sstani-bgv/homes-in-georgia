@@ -616,7 +616,7 @@ def apply_profile(it, p):
 # ---------- main ----------
 
 SITES = ("ss.ge", "myhome.ge", "livo.ge", "korter.ge")
-INDEX_MAX_NEW = int(os.environ.get("INDEX_MAX_NEW", 150))
+INDEX_MAX_NEW = int(os.environ.get("INDEX_MAX_NEW", 100))
 
 
 def cap_new(items):
