@@ -10,7 +10,7 @@ import { FIELD_FILTER } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useActionDialog } from '../components/ActionDialog';
 import { errText, useToast } from '../components/toast';
-import { Badge, Button, Card, Drawer, Empty, ErrorBox, Field, KV, Loading, PageHead, Seg, Select, Stat, Switch, Tabs, Textarea } from '../components/ui';
+import { Badge, Button, Card, Drawer, Empty, ErrorBox, Field, Input, KV, Loading, PageHead, Seg, Select, Stat, Switch, Tabs, Textarea } from '../components/ui';
 import { DealForm, H2O } from '../features/deals/DealForm';
 import { fmtDate, fmtDateTime, lastMonths, money, monthKey, monthLabel } from '../lib/format';
 import { t } from '../lib/i18n';
@@ -62,6 +62,8 @@ export function DealView({ id, onClose, initialEval }: { id: number; onClose: ()
   const toast = useToast();
   const { data: d, isLoading, error } = useQuery({ queryKey: ['deal', id], queryFn: () => api.deals.get(id) });
   const evals = useQuery({ queryKey: ['evals', id], queryFn: () => api.evaluations.list(id) });
+  const [dates, setDates] = useState<{ from: string; to: string } | null>(null);  // staff fix the lease term of a pending deal
+  const saveDates = useMutation({ mutationFn: (v: { from: string; to: string }) => api.deals.setRentDates(id, { rent_from: v.from, rent_to: v.to || null }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['deal', id] }); qc.invalidateQueries({ queryKey: ['deals'] }); setDates(null); toast('Сроки аренды сохранены'); }, onError: (e) => toast(errText(e), true) });
   const [evalKind, setEvalKind] = useState<'t0' | 't14' | null>(initialEval ?? null);
   const nameOf = useUserNames();
   const refresh = () => { qc.invalidateQueries({ queryKey: ['deal', id] }); qc.invalidateQueries({ queryKey: ['deals'] }); qc.invalidateQueries({ queryKey: ['evals', id] }); };
@@ -109,9 +111,21 @@ export function DealView({ id, onClose, initialEval }: { id: number; onClose: ()
         ['Объект', d.property ? <Link to={`${loc.pathname.startsWith('/m/') ? '/m/properties' : '/objects'}/${d.property.id}`}>#{d.property.id} · {d.property.address || 'без адреса'}</Link> : '—'],
         ['Агент', nameOf(d.agent_id, d.agent?.name)], ['Тип', `${d.deal_type === 'sale' ? 'Продажа' : 'Аренда'}${d.sub_type ? ` · ${d.sub_type}` : ''}`], ['Адрес', d.address],
         ['Клиент', [d.client_name, d.client_phone, d.client_tg].filter(Boolean).join(' · ') || '—'], ['Собственник', [d.owner_name, d.owner_phone].filter(Boolean).join(' · ') || '—'],
-        ['Аренда', d.rent_from ? `${fmtDate(d.rent_from)} — ${fmtDate(d.rent_to)}` : '—'], ['День 14', d.t14_date ? `${fmtDate(d.t14_date)} · ${d.t14_status || ''}` : '—'],
+        ['Аренда', <span>{d.rent_from ? `${fmtDate(d.rent_from)} — ${d.rent_to ? fmtDate(d.rent_to) : '…'}` : '—'}{isStaff && d.status === 'pending' && d.deal_type !== 'sale' && <> <button type="button" className="link-btn" style={{ textDecoration: "underline" }} onClick={() => setDates({ from: d.rent_from?.slice(0, 10) || '', to: d.rent_to?.slice(0, 10) || '' })}>изменить</button></>}</span>], ['День 14', d.t14_date ? `${fmtDate(d.t14_date)} · ${d.t14_status || ''}` : '—'],
         ['Создана', fmtDateTime(d.created_at)], ['Заявка', d.lead_id ? `#${d.lead_id}` : '—'],
       ]} />
+      {dates && (
+        <div className="outcome-card col">
+          <div className="form-grid">
+            <Field label="Аренда с"><Input type="date" value={dates.from} onChange={(e) => setDates({ ...dates, from: e.target.value })} /></Field>
+            <Field label="Аренда до"><Input type="date" min={dates.from || undefined} value={dates.to} onChange={(e) => setDates({ ...dates, to: e.target.value })} /></Field>
+          </div>
+          <div className="row">
+            <Button size="sm" loading={saveDates.isPending} disabled={!dates.from} onClick={() => saveDates.mutate(dates)}>Сохранить сроки</Button>
+            <Button size="sm" variant="secondary" onClick={() => setDates(null)}>Отмена</Button>
+          </div>
+        </div>
+      )}
       {d.status === 'confirmed' && d.property && <Button variant="secondary" loading={back.isPending} onClick={() => back.mutate()}><RotateCcw size={16} />{t('Вернуть объект в работу')}</Button>}
       <Link to={`${loc.pathname.startsWith('/m/') ? '/m' : ''}/contracts?${d.lead_id ? `lead_id=${d.lead_id}` : `deal_id=${d.id}`}`} className="btn btn-secondary"><FileText size={16} />Подготовить договор</Link>
       {((isStaff && d.status === 'pending') || canCancel) && (

@@ -75,7 +75,8 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
   const setAxis = (a: Axis) => { setSc(sc?.axis === a ? null : defaultScenario(a)); setEdit(null); };
   const patchSc = (p: Partial<Scenario>) => { setSc((x) => (x ? { ...x, ...p } : x)); setEdit(null); };
   const [t0, setT0] = useState<{ c: number | null; o: number | null; p: number | null; comment: string }>({ c: null, o: null, p: null, comment: '' });
-  const upd = (k: keyof typeof f, v: unknown) => setF((x) => ({ ...x, [k]: v }));
+  const touched = useRef(new Set<string>());  // what the user already typed: a late contract/lead prefill must not overwrite it
+  const upd = (k: keyof typeof f, v: unknown) => { touched.current.add(k); setF((x) => ({ ...x, [k]: v })); };
   // stage 7: the object is picked from the base (its fields become read-only) or typed by hand as a new object
   const loc = useLocation();
   const [pid, setPid] = useState<number | null>(propertyId ?? null);  // «Оформить сделку» from the object card
@@ -112,9 +113,9 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
       client_phone: l.client?.phone || x.client_phone,
       client_tg: l.client?.username ? `@${l.client.username}` : x.client_tg,
       ad_link: l.listing?.url || x.ad_link,
-      ...Object.fromEntries(Object.entries(cx).filter(([, v]) => v != null && v !== '')),
-      sub_type: sub,
-      commission_pct: cx.deal_type === 'sale' ? 3 : sub === 'commercial' ? 100 : x.commission_pct,
+      ...Object.fromEntries(Object.entries(cx).filter(([k, v]) => v != null && v !== '' && !touched.current.has(k))),
+      sub_type: touched.current.has('sub_type') ? x.sub_type : sub,
+      commission_pct: touched.current.has('commission_pct') ? x.commission_pct : cx.deal_type === 'sale' ? 3 : sub === 'commercial' ? 100 : x.commission_pct,
     }));
     // a lead on a channel post usually has no object in the base yet: start with the object typed by hand (from the ad)
     if (l.property_id) setPid(l.property_id); else setManual(true);
@@ -184,11 +185,11 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
   const hasA = Number(f.agent_id) > 0, hasR = !!f.recruit_id;
   const peopleOk = !sc || (rule === 'both' ? hasA && hasR : rule === 'either' ? hasA || hasR : hasA);
   const splitSum = edit ? edit.filter((r) => r.who !== 'platform').reduce((a, r) => a + r.pct, 0) : 0;
-  const valid = !edit?.some((x) => x.pct < 0) && !notSignedFlag(lead.data?.status, pre.data) && objectOk && Number(f.price) > 0 && Number(f.agent_id) > 0 && (f.deal_type === 'sale' || !!f.rent_from) && peopleOk && splitSum <= 100 && !cadastralError(f.cadastral, obj?.fields?.cadastral);
+  const valid = !edit?.some((x) => x.pct < 0) && !notSignedFlag(lead.data?.status, pre.data) && objectOk && Number(f.price) > 0 && Number(f.agent_id) > 0 && (f.deal_type === 'sale' || (!!f.rent_from && !!f.rent_to)) && peopleOk && splitSum <= 100 && !cadastralError(f.cadastral, obj?.fields?.cadastral);
   const calcBusy = debouncing || calc.isFetching;
   const missing = [
     !manual && !pid && 'объект (найдите в базе или «Объекта нет в базе»)', manual && !f.address.trim() && 'адрес',
-    !(Number(f.price) > 0) && 'цена', !peopleOk && (rule === 'both' ? 'агента и рекрута (второго участника)' : 'агента или второго участника'), splitSum > 100 && 'доли не больше 100%', edit?.some((x) => x.pct < 0) && 'доли не меньше 0', !(Number(f.agent_id) > 0) && 'агент', f.deal_type === 'rent' && !f.rent_from && 'дата начала аренды',
+    !(Number(f.price) > 0) && 'цена', !peopleOk && (rule === 'both' ? 'агента и рекрута (второго участника)' : 'агента или второго участника'), splitSum > 100 && 'доли не больше 100%', edit?.some((x) => x.pct < 0) && 'доли не меньше 0', !(Number(f.agent_id) > 0) && 'агент', f.deal_type === 'rent' && !f.rent_from && 'дата начала аренды', f.deal_type === 'rent' && !f.rent_to && 'дата окончания аренды',
   ].filter(Boolean) as string[];
 
   const comm = r?.commission_total || 0;
@@ -340,7 +341,7 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
             {ro('metro') && <Field label="Метро" className="span2"><Input value={f.metro} disabled /></Field>}
             {f.deal_type === 'rent' && <>
               <Field label="Аренда с"><Input type="date" value={f.rent_from} onChange={(e) => upd('rent_from', e.target.value)} /></Field>
-              <Field label="Аренда до" hint={f.rent_to ? undefined : 'Не заполнено: в сделке и в уведомлении оператору срока не будет'}><Input type="date" value={f.rent_to} onChange={(e) => upd('rent_to', e.target.value)} /></Field>
+              <Field label="Аренда до" hint={f.rent_to ? undefined : 'Обязательно: без неё в сделке и в уведомлении оператору срока не будет'}><Input type="date" min={f.rent_from || undefined} value={f.rent_to} onChange={(e) => upd('rent_to', e.target.value)} /></Field>
             </>}
             <Field label="Клиент"><Input value={f.client_name} onChange={(e) => upd('client_name', e.target.value)} /></Field>
             <Field label="Телефон клиента"><Input value={f.client_phone} onChange={(e) => upd('client_phone', phoneInput(e))} inputMode="tel" /></Field>

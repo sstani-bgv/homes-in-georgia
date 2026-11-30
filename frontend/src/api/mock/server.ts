@@ -1178,3 +1178,8 @@ export async function mockFetch(method: string, url: string, body?: unknown): Pr
 }
 
 export type { EventItem };
+on('PATCH', '/deals/:id/rent-dates', (m, b) => {
+  const d = F.deals.find((x) => x.id === Number(m[1]))!;
+  Object.assign(d, { rent_from: (b as { rent_from: string }).rent_from, rent_to: (b as { rent_to?: string | null }).rent_to ?? null });
+  return d;
+});

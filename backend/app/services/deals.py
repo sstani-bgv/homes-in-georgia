@@ -380,6 +380,35 @@ def live_deal_for_lead(db: Session, lead: Lead | None) -> Deal | None:
     return db.scalar(select(Deal).where(Deal.lead_id == lead.id, Deal.status != "cancelled").order_by(Deal.id).limit(1))
 
 
+def set_rent_dates(db: Session, deal_id: int, actor: User, rent_from, rent_to) -> Deal:
+    """Staff fix the lease term of a deal that is not confirmed yet (the form once lost the dates, Irakli 11-30).
+    T14 and the report month follow rent_from; the confirm-time reminders read rent_to later, so nothing to re-plan."""
+    if not at_least(actor, "operator"):
+        raise forbidden("only operators edit the lease term")
+    deal = get_or_404(db, Deal, int(deal_id), "deal", lock=True)
+    if deal.status != "pending":
+        raise DomainError("bad_status", "Сроки аренды правят у неподтверждённой сделки")
+    if deal.deal_type == "sale":
+        raise DomainError("not_rent", "У продажи нет срока аренды")
+    f, t = parse_date(rent_from), parse_date(rent_to)
+    if rent_from not in (None, "") and f is None or rent_to not in (None, "") and t is None:
+        raise DomainError("bad_date", "Дата не распознана")
+    if f is None:
+        raise DomainError("rent_from_required", "Укажите дату начала аренды")
+    if t is not None and t <= f:
+        raise DomainError("bad_term", "«Аренда до» должна быть позже «Аренда с»")
+    old = (deal.rent_from, deal.rent_to)
+    if deal.month in (None, "", _month(deal.rent_from)):
+        deal.month = _month(f)
+    deal.rent_from, deal.rent_to = f, t
+    deal.t14_date = f + timedelta(days=env.T14_DAYS)
+    log_event(db, "deal", deal.id, "rent_dates", actor,
+              old_from=old[0].isoformat() if old[0] else None, old_to=old[1].isoformat() if old[1] else None,
+              rent_from=f.isoformat(), rent_to=t.isoformat() if t else None)
+    db.commit()
+    return deal
+
+
 def confirm(db: Session, deal_id: int, actor: User) -> Deal:
     """B6/C9c: operator confirms → exclusive counter/level, lead rented, T14 + contract jobs."""
     if not at_least(actor, "operator"):
