@@ -139,3 +139,12 @@ class Rolling(unittest.TestCase):
             self.assertEqual([i["id"] for i in ingest.cap_new([mk(1), mk(2), mk(3), {"id": "fb1", "source": "fb:g"}])], ["mh1", "mh2", "fb1"])
         finally:
             ingest.INDEX_MAX_NEW = old
+
+
+class BrokenPhoto(unittest.TestCase):
+    def test_dhash_of_a_broken_file_is_an_oserror(self):
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(), "x.jpg")
+        open(path, "wb").write(b"<html>not an image</html>")
+        with self.assertRaises(OSError):  # ingest drops such a photo instead of failing the whole cycle
+            ingest.dhash(path)

@@ -655,7 +655,14 @@ def main():
         list(ex.map(download_photos, items))
         list(ex.map(download_site_video, items))
     for it in items:
-        it["hashes"] = [dhash(p) for p in it["photos"]]
+        it["hashes"], good = [], []
+        for p in it["photos"]:
+            try:
+                it["hashes"].append(dhash(p))
+                good.append(p)
+            except OSError:  # a half-written download (the container was restarted mid-ingest): drop it, the next cycle fetches it again
+                os.remove(p)
+        it["photos"] = good
     # before dedupe: the same flat on two sites is not "the same text twice"; a competitor reposting an owner's photos
     # doesn't make the owner an agent
     agent_signals([i for i in items if not i["competitor"] and i.get("seller_type") != "agency"])
