@@ -302,7 +302,7 @@ def test_agent_object_gone_closes_lead_and_object(db, sent):
 from app.telegram import notify as _notify  # noqa: E402
 
 DEAL_CREATED = _notify.deal_created
-_notify_helpers = type("H", (), {k: staticmethod(getattr(_notify, k)) for k in ("g", "kb", "app_btn")})  # the real one: the autouse `sent` fixture replaces every notify.*
+_notify_helpers = type("H", (), {k: staticmethod(getattr(_notify, k)) for k in ("g", "kb", "app_btn", "fmt_date")})  # the real one: the autouse `sent` fixture replaces every notify.*
 
 
 def test_deal_created_text_goes_to_operators(monkeypatch):
@@ -311,12 +311,17 @@ def test_deal_created_text_goes_to_operators(monkeypatch):
     out = []
     monkeypatch.setattr(tg, "base", lambda: "https://api.telegram.org/botX")
     monkeypatch.setattr(store, "user", lambda uid: {"name": "Ioann <x>"})
-    for name in ("g", "kb", "app_btn"):  # `sent` stubbed these helpers too
+    for name in ("g", "kb", "app_btn", "fmt_date"):  # `sent` stubbed these helpers too
         monkeypatch.setattr(notify, name, getattr(_notify_helpers, name))
     monkeypatch.setattr(notify, "to_operators", lambda kind, ref, text, kbf: out.append((ref, text, kbf(True))))
     from types import SimpleNamespace
     DEAL_CREATED(SimpleNamespace(id=5, agent_id=1, address="Ateni 16", price=800, commission_total=400, client_name="Test"))
     assert out and out[0][0] == 5 and "Новая сделка на подтверждение" in out[0][1] and "Ioann &lt;x&gt;" in out[0][1], out
+    from datetime import date
+    out.clear()
+    DEAL_CREATED(SimpleNamespace(id=6, agent_id=1, address="A", price=1, commission_total=1, client_name="T",
+                                 rent_from=date(2026, 12, 1), rent_to=date(2027, 12, 1)))
+    assert "Аренда: 01.12.2026 — 01.12.2027" in out[0][1], out  # the lease term is in the operator's notice
 
 
 def test_worker_main_lane_skips_the_slow_jobs(db):

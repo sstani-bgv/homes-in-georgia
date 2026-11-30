@@ -791,6 +791,8 @@ def deal_created(deal):
          f"🏠 {html.escape(g(deal, 'address') or '—')}\n👤 Агент: {html.escape(ag.get('name') or '—')}\n"
          f"💵 Цена: <b>{texts.money(g(deal, 'price'))}</b> · комиссия {texts.money(g(deal, 'commission_total'))}\n"
          f"🙋 Клиент: {html.escape(g(deal, 'client_name') or '—')}")
+    if g(deal, "rent_from") or g(deal, "rent_to"):  # Irakli 11-30: the lease term typed in the form was missing from the notice
+        t += f"\n🗓 Аренда: {fmt_date(g(deal, 'rent_from'))} — {fmt_date(g(deal, 'rent_to'))}"
     to_operators(None, did, t, lambda private: kb([[app_btn("📋 Открыть сделку", links.deal_app(did), private)]]))
 
 

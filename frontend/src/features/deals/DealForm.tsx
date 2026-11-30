@@ -334,7 +334,7 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
             {ro('metro') && <Field label="Метро" className="span2"><Input value={f.metro} disabled /></Field>}
             {f.deal_type === 'rent' && <>
               <Field label="Аренда с"><Input type="date" value={f.rent_from} onChange={(e) => upd('rent_from', e.target.value)} /></Field>
-              <Field label="Аренда до"><Input type="date" value={f.rent_to} onChange={(e) => upd('rent_to', e.target.value)} /></Field>
+              <Field label="Аренда до" hint={f.rent_to ? undefined : 'Не заполнено: в сделке и в уведомлении оператору срока не будет'}><Input type="date" value={f.rent_to} onChange={(e) => upd('rent_to', e.target.value)} /></Field>
             </>}
             <Field label="Клиент"><Input value={f.client_name} onChange={(e) => upd('client_name', e.target.value)} /></Field>
             <Field label="Телефон клиента"><Input value={f.client_phone} onChange={(e) => upd('client_phone', phoneInput(e))} inputMode="tel" /></Field>
