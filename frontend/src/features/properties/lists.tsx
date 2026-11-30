@@ -557,9 +557,11 @@ export function PropertyList({ mine, archived, status: only, agentId, base = '' 
   const agents = useQuery({ queryKey: ['users', 'agents-all'], queryFn: () => api.users.list({ role: FIELD_FILTER }), enabled: isStaff && !mine && !fixedAgent });
   // the tab's scope (what the segment narrows, what the facets count over); «В работе» in the segment = every work stage
   const deal = useDeal();
-  const scoped: PropertyScope = { deal, mine: mine ? 1 : undefined, base: scope === 'all' ? 1 : undefined, agent_id: agentId ?? (agent ? Number(agent) : undefined),
-    status: archived ? 'archived' : only || (mine ? '' : BASE.join(',')) };
-  const statusQ = status === 'work' ? WORK.join(',') : status || scoped.status;
+  // staff «База объектов» can also look at every other status (work / archive / any): then it is not the «base» (published once) any more
+  const wide = scope === 'all' && !!status && !BASE.includes(status as PS);
+  const statusQ = status === 'work' ? WORK.join(',') : status === 'any' ? '' : status || (archived ? 'archived' : only || (mine ? '' : BASE.join(',')));
+  const scoped: PropertyScope = { deal, mine: mine ? 1 : undefined, base: scope === 'all' && !wide ? 1 : undefined, agent_id: agentId ?? (agent ? Number(agent) : undefined),
+    status: statusQ };
   const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ['properties', 'list', scope, f, statusQ, scoped.agent_id, reason, deal, view === 'map' ? -1 : page],
     queryFn: () => api.properties.list({ ...scoped, ...f, status: statusQ, archive_reason: reason || undefined,
@@ -574,12 +576,13 @@ export function PropertyList({ mine, archived, status: only, agentId, base = '' 
   const navigate = useNavigate();
   const link = (id: number) => propLink(base, id);
   const filtered = !!(f.source.length || f.district.length || f.metro || f.bedrooms || f.price_min || f.price_max || status || (agent && !fixedAgent) || reason);
-  const segOpts = scope === 'all' ? ['', ...BASE] : scope === 'mine' ? ['', 'work', 'published', 'rented'] : null;
+  // staff: «Все» = published + rented, the rest of the statuses (incl. archive) one tap away (David 11-30)
+  const segOpts = scope === 'all' ? ['', ...BASE, ...(isStaff ? ['work', 'archived', 'any'] : [])] : scope === 'mine' ? ['', 'work', 'published', 'rented'] : null;
   return (
     <>
       <FeedFilters f={f} patch={(p) => set({ ...p, page: 0 })} view={only ? undefined : view} onView={(v) => set({ view: v === 'map' ? v : '', page: 0 })}
-        facets={facets.data} sourceLabel={(v) => SOURCE_LABEL[v] || v} metroLabel={metroLabel} placeholder={t('Адрес, агент, #тег')}
-        seg={segOpts ? { value: status, onChange: (v) => set({ status: v, page: 0 }), options: segOpts.map((v) => ({ value: v, label: v === 'work' ? t('В работе') : v ? PROPERTY_STATUS[v as PS] : t('Все') })) } : undefined}
+        facets={facets.data} sourceLabel={(v) => SOURCE_LABEL[v] || v} metroLabel={metroLabel} placeholder={isStaff ? t('Адрес, телефон, собственник, ID, агент') : t('Адрес, агент, #тег')}
+        seg={segOpts ? { value: status, onChange: (v) => set({ status: v, page: 0 }), options: segOpts.map((v) => ({ value: v, label: v === 'work' ? t('В работе') : v === 'any' ? t('Любой статус') : v ? PROPERTY_STATUS[v as PS] : isStaff ? t('Опубл. и сданные') : t('Все') })) } : undefined}
         filtered={filtered} onReset={() => set({ ...Object.fromEntries(FILTER_KEYS.filter((k) => k !== 'q' && k !== 'view' && !(fixedAgent && k === 'agent')).map((k) => [k, ''])), status: '' })}
         found={data ? `${t('Найдено: {n}', { n: total.toLocaleString(LOCALE) })}${view === 'list' && total > PAGE ? t(' · показаны {a}–{b}', { a: (page * PAGE + 1).toLocaleString(LOCALE), b: Math.min(total, (page + 1) * PAGE).toLocaleString(LOCALE) }) : ''}` : ''}
         boxes={<>

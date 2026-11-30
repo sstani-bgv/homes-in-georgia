@@ -3283,11 +3283,16 @@ def query(db: Session, user: User, status: str | None = None, agent_id: int | No
     if status:
         stmt = stmt.where(Property.status.in_(status.split(",")))
     if q and (words := [w.lstrip("#") for w in q.split() if w.lstrip("#")]):
+        staff = at_least(user, "operator")
         def word(w: str):  # every word must hit some field: «Vake 2Bed», «Saburtalo 600», «Zaza», an id
             like = f"%{w}%"
             conds = [Property.address.ilike(like), Property.district.ilike(like), Property.cadastral_code.ilike(like),
                      Property.description.ilike(like),
                      Property.agent_id.in_(select(User.id).where(or_(User.name.ilike(like), User.agent_tag.ilike(like))))]
+            if staff:  # the owner's name / phone fragment of a word (David 11-30); agents keep the old whole-query phone search
+                conds.append(Property.owner_id.in_(select(Owner.id).where(Owner.name.ilike(like))))
+                if len(pw := re.sub(r"\D", "", w)) >= 5 and not re.search(r"[^\d+()\-]", w):
+                    conds.append(Property.owner_id.in_(select(Owner.id).where(owner_phone_like(norm_phone(pw)))))
             if w.isdigit():
                 conds += [Property.id == int(w), Property.price == int(w)]
             return or_(*conds)
