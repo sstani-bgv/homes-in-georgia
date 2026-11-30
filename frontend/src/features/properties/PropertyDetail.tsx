@@ -1954,8 +1954,32 @@ function OwnerLeaseNote({ p, canWork }: { p: Property; canWork: boolean }) {
   );
 }
 
+/** «Удалить карточку» (David 11-30): admin / superadmin only (the API refuses everyone else with 403); soft delete, back to the list. */
+function DeleteCard({ p }: { p: Property }) {
+  const confirm = useConfirm();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const m = useMutation({
+    mutationFn: () => api.properties.remove(p.id),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: ['property', p.id] });
+      qc.invalidateQueries({ queryKey: ['properties'] });
+      toast(t('Карточка удалена'));
+      nav(window.location.pathname.startsWith('/m/') ? '/m/properties' : '/objects');
+    },
+    onError: (e) => toast(errText(e), true),
+  });
+  return (
+    <Button variant="ghost" size="sm" className="mt" loading={m.isPending}
+      onClick={async () => { if (await confirm(t('Удалить объект #{id}? Он исчезнет из всех списков и с сайта', { id: p.id }), t('Удалить карточку'))) m.mutate(); }}>
+      <Trash2 size={14} />{t('Удалить карточку')}
+    </Button>
+  );
+}
+
 export function PropertyDetail({ id, compact }: { id: number; compact?: boolean }) {
-  const { user, isStaff } = useAuth();
+  const { user, isStaff, isAdmin } = useAuth();
   const toast = useToast();
   // an exclusive's duplicate search runs in the worker (~30 s): the card looks again until it is done
   const { data: p, isLoading, error } = useQuery({ queryKey: ['property', id], queryFn: () => api.properties.get(id),
@@ -2143,6 +2167,7 @@ export function PropertyDetail({ id, compact }: { id: number; compact?: boolean 
             {canWork && !['archived', 'rented'].includes(p.status) && (
               <Button variant="ghost" size="sm" className="mt" onClick={() => setArchiving('')}><Archive size={14} />{t('В архив')}</Button>
             )}
+            {isAdmin && <DeleteCard p={p} />}
           </Card>
           {compact && <Card label={t('История')} title={t('События')}><Timeline events={itemsOf(hist.data)} /></Card>}
         </div>

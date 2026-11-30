@@ -825,8 +825,8 @@ def load(registry: Path, db, media: Path | None = None, media_prefix: str = "leg
             n["owners_agent_set"] += 1
     db.flush()
 
-    done = set(db.scalars(select(Property.ai_flags["legacy"]["key"].astext).where(Property.ai_flags.has_key("legacy"))))
-    done |= set(db.scalars(select(Property.source_external_id).where(Property.source_type == "legacy")))
+    done = set(db.scalars(select(Property.ai_flags["legacy"]["key"].astext).where(Property.ai_flags.has_key("legacy")).execution_options(include_deleted=True)))
+    done |= set(db.scalars(select(Property.source_external_id).where(Property.source_type == "legacy").execution_options(include_deleted=True)))
     when = lambda s: datetime.fromisoformat(s) if s and "T" in s else None
     match_cache: dict = {}
     channel_post = {}

@@ -85,7 +85,7 @@ def backfill(all_: bool = False) -> int:
         print("embeddings: torch/transformers are not installed (bot/requirements-embed.txt), nothing done")
         return 0
     with SessionLocal() as db:
-        ids = db.scalars(text("SELECT id FROM properties" + ("" if all_ else " WHERE text_embedding IS NULL") +
+        ids = db.scalars(text("SELECT id FROM properties" + (" WHERE deleted_at IS NULL" + ("" if all_ else " AND text_embedding IS NULL")) +
                               " ORDER BY id")).all()
         for pid in ids:
             embed_property(db, db.get(Property, pid), enc)

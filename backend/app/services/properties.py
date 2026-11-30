@@ -194,7 +194,8 @@ def competitor_sources():
 
 
 def _untaken():
-    taken = select(Property.listing_id).where(Property.listing_id.isnot(None), Property.status != "archived")
+    t = Property.__table__  # core table: a deleted object's ad stays out of «Новые объявления» (no ORM deleted filter here)
+    taken = select(t.c.listing_id).where(t.c.listing_id.isnot(None), (t.c.status != "archived") | t.c.deleted_at.isnot(None))
     return (Listing.status.in_(("published", "pending_review")), Listing.source.not_in(("agency", "object")), Listing.id.not_in(taken),
             Listing.source.not_in(competitor_sources()))
 
@@ -486,7 +487,10 @@ def take(db: Session, listing_id: str | None, agent: User, manual_fields: dict |
         listing = get_or_404(db, Listing, listing_id, "listing", lock=True)
         if listing.source in set(db.scalars(competitor_sources())):
             raise DomainError("competitor_listing", "a competitor's ad is not taken into work")
-        existing = db.scalar(select(Property).where(Property.listing_id == listing_id).with_for_update())
+        existing = db.scalar(select(Property).where(Property.listing_id == listing_id).with_for_update()
+                              .execution_options(include_deleted=True))
+        if existing is not None and existing.deleted_at is not None:
+            raise DomainError("deleted", "object was deleted")
         if existing is None:  # the matcher linked this ad to an object: take that object, don't create a twin
             pid = db.scalar(select(PropertyListing.property_id).where(PropertyListing.listing_id == listing_id))
             existing = db.get(Property, pid, with_for_update=True) if pid else None
@@ -1054,6 +1058,26 @@ def _archive_now(db: Session, p: Property, actor: User | None, reason: str, comm
         _unpost_later(db, p)
     if reason == "duplicate" and duplicate_of:
         _merge_duplicate(db, p, duplicate_of, actor)
+
+
+def delete_card(db: Session, pid: int, actor: User) -> None:
+    """«Удалить карточку» (David 11-30): soft delete, admin / superadmin only (enforced here and on the endpoint). The object
+    leaves every list, the site, the catalog and the duplicate search; its channel post is left alone."""
+    if not at_least(actor, "admin"):
+        raise forbidden("only admin or superadmin delete an object")
+    p = db.get(Property, int(pid), with_for_update=True, populate_existing=True)
+    if p is None:
+        raise DomainError("not_found", "property not found")
+    p.deleted_at, p.deleted_by = now(), actor.id
+    for kind in ("call_retry", "owner_followup"):
+        jobs.cancel(db, kind, p.id)
+    log_event(db, "property", p.id, "deleted", actor, status=p.status, address=p.address, post_url=p.post_url)
+    row = db.get(Listing, f"obj{p.id}")  # the bot's catalog copy (catalog.catalog_id)
+    if row is not None and row.status != "gone":
+        row.status = "gone"
+    db.commit()
+    from app.services import site_feed
+    site_feed.clear_cache()
 
 
 def _merge_duplicate(db: Session, p: Property, orig: int, actor: User | None) -> None:

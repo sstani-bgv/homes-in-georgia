@@ -1,7 +1,9 @@
 from sqlalchemy import (BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, Float, ForeignKey, Index, Integer, Numeric, Text,
                         UniqueConstraint, func,
                         text)
+from sqlalchemy import event
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Session, with_loader_criteria
 
 from app.db import Base
 
@@ -90,6 +92,10 @@ class Property(Base):
     archive_reason = Column(Text)  # ARCHIVE_REASONS
     archive_comment = Column(Text)
     archived_at = Column(DateTime(timezone=True))
+    # «Удалить карточку» (admin / superadmin, David 11-30): soft delete; every ORM select drops these rows (see the
+    # do_orm_execute listener below), raw SQL filters it by hand, imports look through include_deleted
+    deleted_at = Column(DateTime(timezone=True))
+    deleted_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
     board_hidden_at = Column(DateTime(timezone=True))  # «Убрать с доски» (published / rented), migration 0003
     # stage 10: «Собственник согласен показать клиентам»: client-eligible with the ad's photos before the publication
     fast_track_at = Column(DateTime(timezone=True))
@@ -97,6 +103,15 @@ class Property(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
     # + text_embedding / photo_embedding vector(768) (migration 0006): not mapped, raw SQL in app/embeddings.py
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _hide_deleted(state):
+    """A deleted object is invisible to every ORM select (lists, board, site, search, dups, lazy loads, db.get); a lookup that
+    must still see it (the delete itself, imports, take) passes .execution_options(include_deleted=True)."""
+    if state.is_select and not state.execution_options.get("include_deleted"):
+        state.statement = state.statement.options(
+            with_loader_criteria(Property, lambda c: c.deleted_at.is_(None), include_aliases=True))
 
 
 class PropertyMedia(Base):

@@ -158,6 +158,7 @@ export const api = {
     refused: (id: number, comment?: string) => http.post<Property>(`/properties/${id}/refused`, { comment }),
     thinking: (id: number, until: string, comment?: string) => http.post<Property>(`/properties/${id}/thinking`, { until, comment }),
     resume: (id: number, republish?: boolean) => http.post<Property>(`/properties/${id}/resume`, republish ? { republish } : undefined),
+    remove: (id: number) => http.del<{ ok: boolean }>(`/properties/${id}`),
     unpublish: (id: number) => then(http.post<Property>(`/properties/${id}/unpublish`), normProperty),
     unpost: (id: number) => then(http.post<Property>(`/properties/${id}/unpost`), normProperty),
     /** «Собственник сдал»: the owner's lease dates are required (Stanislav 11-16) */

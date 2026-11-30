@@ -305,6 +305,13 @@ def _with_request(db: Session, p: Property, user: User) -> dict:
     return {**P.out(db, p, user, full=True), "change_request": CR.outs(db, [cr])[0] if cr is not None else None}
 
 
+@router.delete("/properties/{pid}")
+def properties_delete(pid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require_level("admin"))):
+    """«Удалить карточку»: admin / superadmin only, soft delete (properties.delete_card)."""
+    P.delete_card(db, pid, user)
+    return {"ok": True}
+
+
 @router.post("/properties/{pid}/call")
 def properties_call(pid: int, body: CallIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     return P.out(db, P.call_result(db, pid, user, body.reached), user, full=True)

@@ -113,7 +113,7 @@ class Run:
             p = phone9(o.phone_norm) or phone9(o.phone)
             if p:
                 self.owners.setdefault(p, o)
-        self.props = list(db.scalars(select(Property)))
+        self.props = list(db.scalars(select(Property).execution_options(include_deleted=True)))
         self.done = {k for p in self.props for k in ((p.ai_flags or {}).get("old_sheet") or [])}
         self.by_cad, self.by_ab, self.by_a = {}, defaultdict(list), defaultdict(list)
         for p in self.props:

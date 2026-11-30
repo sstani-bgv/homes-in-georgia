@@ -71,7 +71,8 @@ def cursor(db: Session, channel: str) -> int:
 def known(db: Session, channel: str, msg: int) -> bool:
     """The CRM posted it (or imported it before)."""
     url = f"https://t.me/{channel}/{msg}"
-    if db.scalar(select(Property.id).where(Property.post_url == url).limit(1)):
+    if db.scalar(select(Property.id).where(Property.post_url == url).limit(1)
+                .execution_options(include_deleted=True)):
         return True
     return bool(db.scalar(select(PropertyPublication.id).where(
         (PropertyPublication.url == url) | (PropertyPublication.url.like(f"https://t.me/{channel}/%")

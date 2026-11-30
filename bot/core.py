@@ -235,17 +235,17 @@ def listing(lid):
 # a like and the reactions also accept a live fast-tracked ad, and the ad a published object was taken from (the same
 # object: a card sent before the catalog row existed). Same rule as backend leads.client_listing_eligible.
 CLIENT_SEARCH = ("l.source = 'object' AND l.status = 'published' AND EXISTS (SELECT 1 FROM properties p WHERE "
-                 "'obj' || p.id = l.id AND p.status = 'published' AND NULLIF(BTRIM(p.post_url), '') IS NOT NULL AND "
+                 "'obj' || p.id = l.id AND p.deleted_at IS NULL AND p.status = 'published' AND NULLIF(BTRIM(p.post_url), '') IS NOT NULL AND "
                  "NULLIF(BTRIM(p.post_message_id), '') IS NOT NULL)")
 CLIENT_ELIGIBLE = (f"(({CLIENT_SEARCH}) OR (l.status != 'rejected' AND EXISTS (SELECT 1 FROM properties p WHERE p.listing_id = l.id "
-                   "AND ((p.status = 'published' AND NULLIF(BTRIM(p.post_url), '') IS NOT NULL AND "
+                   "AND p.deleted_at IS NULL AND ((p.status = 'published' AND NULLIF(BTRIM(p.post_url), '') IS NOT NULL AND "
                    "NULLIF(BTRIM(p.post_message_id), '') IS NOT NULL) OR (l.status = 'published' AND "
                    "p.fast_track_at IS NOT NULL AND p.status NOT IN ('archived', 'rented'))))))")
 
 
 # the CRM object behind a listing when our site shows it (site_feed.public_filter: published, not «Снять с сайта», a photo)
 SITE_PID = ("(SELECT p.id FROM properties p WHERE ('obj' || p.id = l.id OR p.listing_id = l.id) AND p.status = 'published' "
-            "AND NOT p.site_hidden AND EXISTS (SELECT 1 FROM property_media m WHERE m.property_id = p.id AND m.kind = 'photo' "
+            "AND p.deleted_at IS NULL AND NOT p.site_hidden AND EXISTS (SELECT 1 FROM property_media m WHERE m.property_id = p.id AND m.kind = 'photo' "
             "AND m.path NOT LIKE 'private/%') ORDER BY p.id LIMIT 1)")
 
 

@@ -34,7 +34,7 @@ def run(db: Session) -> dict:
     counts = {"created": 0, "skipped": 0, "with_agent": 0, "with_owner": 0}
     rows = db.scalars(select(Listing).where(Listing.source == "agency", Listing.status == "published")).all()
     for l in rows:
-        if db.scalar(select(Property.id).where(Property.listing_id == l.id)):
+        if db.scalar(select(Property.id).where(Property.listing_id == l.id).execution_options(include_deleted=True)):
             counts["skipped"] += 1
             continue
         mid = l.id[2:] if l.id.startswith("tg") else l.id

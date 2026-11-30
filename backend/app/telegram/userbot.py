@@ -360,14 +360,14 @@ def like_dm(cl, text):
     from app.services import leads
     if p := LIKE_POST.search(text):
         url = f"https://t.me/{p[1]}/{p[2]}"
-        r = (store.q("SELECT listing_id FROM properties WHERE post_url = %s AND listing_id IS NOT NULL ORDER BY id LIMIT 1", (url,), one=True)
+        r = (store.q("SELECT listing_id FROM properties WHERE deleted_at IS NULL AND post_url = %s AND listing_id IS NOT NULL ORDER BY id LIMIT 1", (url,), one=True)
              or store.q("SELECT id AS listing_id FROM listings WHERE urls LIKE %s ORDER BY id LIMIT 1", (f'%"{url}"%',), one=True))
         if not r:
             return None
         lid = r["listing_id"]
     elif m := LIKE_CODE.search(text):
         code = m[1]
-        prop = code.isdigit() and store.q("SELECT listing_id FROM properties WHERE id = %s AND listing_id IS NOT NULL", (int(code),), one=True)
+        prop = code.isdigit() and store.q("SELECT listing_id FROM properties WHERE deleted_at IS NULL AND id = %s AND listing_id IS NOT NULL", (int(code),), one=True)
         lid = prop["listing_id"] if prop else code
     else:
         return None

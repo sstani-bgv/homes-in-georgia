@@ -241,7 +241,7 @@ def lead_assigned_agent(lead):
     if not ag or not ag.get("tg_id"):
         log.warning("lead %s: agent %s has no Telegram id", lid, g(lead, "agent_id"))
         return
-    own = i.get("id") and store.q("SELECT 1 FROM properties WHERE listing_id = %s AND agent_id = %s", (i["id"], ag["id"]), one=True)
+    own = i.get("id") and store.q("SELECT 1 FROM properties WHERE deleted_at IS NULL AND listing_id = %s AND agent_id = %s", (i["id"], ag["id"]), one=True)
     t = (f"🆕 <b>Заявка #{lid}</b>" + (f" от оператора {e(staff_name(op))}" if op else " · ❤️ клиент выбрал эту квартиру") +
          f"\n⏱ {env_int('SLA_AGENT_SLOTS_MIN', 30)} мин, чтобы предложить время просмотра\n\n"
          f"🏠 <b>{e(address(i))}</b>\n{e(flat_line(i))}" + (" · ваш объект" if own else "") +
@@ -320,7 +320,7 @@ LIKE_DM_POST = {"ru": "Здравствуйте! Мне нравится это�
 def channel_post_of(listing_id):
     """Our channel post of this listing's object (properties.post_url, else an agency listing's own t.me url) or None.
     A catalog row (obj<property id>, services/catalog.py) is its object."""
-    r = store.q("SELECT post_url FROM properties WHERE (listing_id = %s OR 'obj' || id = %s) AND "
+    r = store.q("SELECT post_url FROM properties WHERE deleted_at IS NULL AND (listing_id = %s OR 'obj' || id = %s) AND "
                 "NULLIF(BTRIM(post_url), '') IS NOT NULL ORDER BY id LIMIT 1", (listing_id, listing_id), one=True)
     if r:
         return r["post_url"]
@@ -362,7 +362,7 @@ def operator_dm_link(cl, listing_id):
     lang = texts.lang_of(cl.get("lang"))
     if (link := channel_post_of(listing_id)) and "t.me/c/" not in link:  # a private-channel post: the operator's #obj path
         return f"https://t.me/{u}?text=" + quote(LIKE_DM_POST[lang].format(url=link))
-    prop = store.q("SELECT id FROM properties WHERE listing_id = %s ORDER BY id LIMIT 1", (listing_id,), one=True)
+    prop = store.q("SELECT id FROM properties WHERE deleted_at IS NULL AND listing_id = %s ORDER BY id LIMIT 1", (listing_id,), one=True)
     what = " · ".join(x for x in (address(i, lang), i.get("price_usd") and texts.money(i["price_usd"])) if x)
     return f"https://t.me/{u}?text=" + quote(LIKE_DM[lang].format(obj=prop["id"] if prop else listing_id, what=what))
 

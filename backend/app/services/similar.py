@@ -336,14 +336,14 @@ OBJ_PRINT = text(
     " (SELECT string_agg(pl.listing_id || ':' || coalesce(pl.url, '') || ':' || md5(concat_ws('|', l.text, l.urls, l.photos,"
     "  l.photo_hashes, l.details, l.lat, l.lng)), ',' ORDER BY pl.listing_id)"
     "  FROM property_listings pl JOIN listings l ON l.id = pl.listing_id WHERE pl.property_id = p.id)))"
-    " FROM properties p LEFT JOIN owners o ON o.id = p.owner_id LEFT JOIN users u ON u.id = p.agent_id")
+    " FROM properties p LEFT JOIN owners o ON o.id = p.owner_id LEFT JOIN users u ON u.id = p.agent_id WHERE p.deleted_at IS NULL")
 
 
 def _all_objects(db: Session) -> dict:
     """Every object's profile (an agent's number behind 3+ objects dropped, one on two marked «multi»), their photo and
     key indexes; cached until the stamp changes, then only the objects whose OBJ_PRINT changed are rebuilt."""
     stamp = tuple(db.execute(text(
-        "SELECT (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM properties),"
+        "SELECT (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM properties WHERE deleted_at IS NULL),"
         " (SELECT count(*) || '/' || count(dhash) || '/' || coalesce(max(id), 0) || '/' || coalesce(sum(position::bigint * id), 0)"
         "  FROM property_media),"
         " (SELECT count(*) || '/' || coalesce(max(id), 0) || '/' || coalesce(sum(length(coalesce(url, ''))), 0) FROM property_listings),"

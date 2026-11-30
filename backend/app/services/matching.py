@@ -175,7 +175,7 @@ def _text_sims(db: Session, l: Listing) -> dict[int, float]:
     """Object id → cosine similarity of the ad's description to the object's text embedding. {} when no object has an
     embedding yet or the encoder (torch) is not installed."""
     t = " ".join(str(x) for x in (l.description_ru, l.district, l.address) if x).strip()
-    if not t or not db.scalar(text("SELECT 1 FROM properties WHERE text_embedding IS NOT NULL LIMIT 1")):
+    if not t or not db.scalar(text("SELECT 1 FROM properties WHERE text_embedding IS NOT NULL AND deleted_at IS NULL LIMIT 1")):
         return {}
     from app import embeddings
     enc = embeddings.encoder()
@@ -183,7 +183,7 @@ def _text_sims(db: Session, l: Listing) -> dict[int, float]:
         return {}
     v = embeddings._vec(enc.encode_texts([t])[0])
     rows = db.execute(text("SELECT id, 1 - (text_embedding <=> CAST(:v AS vector)) FROM properties "
-                           "WHERE text_embedding IS NOT NULL ORDER BY text_embedding <=> CAST(:v AS vector) LIMIT 5"),
+                           "WHERE text_embedding IS NOT NULL AND deleted_at IS NULL ORDER BY text_embedding <=> CAST(:v AS vector) LIMIT 5"),
                       {"v": v})
     return {pid: float(s) for pid, s in rows}
 
