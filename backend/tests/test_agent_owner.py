@@ -185,3 +185,17 @@ def test_post_video_keeps_its_shape_and_sale_footer_links(tmp_path, monkeypatch)
     monkeypatch.setattr(notify, "_squeeze_video", None)  # a second encode would raise
     assert video_meta(notify._tg_video("properties/1/r.mp4", str(tmp_path)))["width"] == 568
     assert _bot_media([("video", first)], str(tmp_path)) == [("video", first)]  # upright and small: as it is
+
+
+def test_no_agent_post_has_no_unknown_tag_and_publish_warns(db, client, sent):
+    from tests.test_change_requests import _verified
+    assert properties.phone_line(None) == "+995 599 20 67 16 #David"
+    georgiy, nino, pid = _verified(db, client, sent)  # published by the operator, with an agent
+    assert not any(x["note"] for x in client.get(f"/api/properties/{pid}", headers=auth(nino)).json()["publications"])
+    db.get(Property, pid).agent_id = None
+    db.commit()
+    text = client.get(f"/api/properties/{pid}/post", headers=auth(nino)).json()["text"]
+    assert "#???" not in text and "Agent" not in text and "+995 599 20 67 16 #David" in text.split("\n")
+    assert client.post(f"/api/properties/{pid}/publish", headers=auth(nino)).status_code == 200  # not blocked
+    pubs = client.get(f"/api/properties/{pid}", headers=auth(nino)).json()["publications"]
+    assert any("нет агента" in (x["note"] or "") for x in pubs)

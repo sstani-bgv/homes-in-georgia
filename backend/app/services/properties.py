@@ -2097,7 +2097,7 @@ def maps_url(db: Session, p: Property) -> str | None:
 def phone_line(agent: User | None) -> str:
     """The number is David's, so #David sits next to it; the object's agent follows as the LAST hashtag of the line
     (inbound.parse_listing attributes a channel post to the last tag on the +995 line)."""
-    tag = users_svc.tag_of(agent)
+    tag = users_svc.tag_of(agent) if agent else ""  # no agent: never a «#???» in a public post
     return "+995 599 20 67 16 #David" + (f" · Agent {tag}" if tag and tag.lower() != "#david" else "")
 
 
@@ -2622,6 +2622,8 @@ def publish(db: Session, pid: int, actor: User, text: str | None = None, media_i
         pub = record_publication(db, p, channel, p.post_url if ref else None, p.post_message_id if ref else None)
         if ref and len(ref) > 3:
             pub.messages = {"chat": str(ref[2]), "ids": ref[3], **({"warning": ref[4]} if len(ref) > 4 and ref[4] else {})}
+        if actor is not None and not p.agent_id:  # by hand: warn the operator, the card shows it (Irakli: «агент не указан»)
+            pub.messages = {**(pub.messages or {}), "note": "У объекта нет агента — в посте нет его тега. Назначьте агента и перевыложите пост"}
         if ref:  # a repost: the old post leaves the channel (Stanislav 11-16)
             unpost(db, p, actor, keep=pub.id, action="tg_reposted")
         if actor is not None:  # a repost by hand: the pending automatic one is not needed
@@ -3228,7 +3230,7 @@ def card(db: Session, p: Property, user: User) -> dict:
                           "rent_from": iso(dl.rent_from), "rent_to": iso(dl.rent_to), "created_at": iso(dl.created_at)})
     return {"publications": [{"id": x.id, "channel": x.channel, "status": x.status, "url": x.url, "message_id": x.message_id,
                               "published_at": iso(x.published_at), "removed_at": iso(x.removed_at), "delete_error": x.delete_error,
-                              "warning": (x.messages or {}).get("warning")} for x in pubs],
+                              "warning": (x.messages or {}).get("warning"), "note": (x.messages or {}).get("note")} for x in pubs],
             "listings": ads, "deals": deals}
 
 
