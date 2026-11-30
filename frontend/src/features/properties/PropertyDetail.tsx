@@ -1735,6 +1735,27 @@ function PostFieldsForm({ value: f, onChange, price }: { value: PostFields; onCh
   );
 }
 
+/** «Редактировать пост» (Irakli 11-30): the contract block is here as soon as «Эксклюзив» is on. The flag is saved first
+ * (the agent's change of a verified object goes to the operator as a request, as everywhere), then the owner's signing link /
+ * PDF / «Без электронной подписи» show from the card data. */
+function ExclusiveInModal({ p, onSaved }: { p: Property; onSaved: () => void }) {
+  const { toast, set } = useProp(p.id);
+  const on = useMutation({
+    mutationFn: () => api.properties.update(p.id, { is_exclusive: true }),
+    onSuccess: (r) => { set(r); onSaved(); toast(r.change_request ? REQUEST_SENT : t('Эксклюзив оформлен — ссылка для собственника ниже')); },
+    onError: (e) => toast(errText(e), true),
+  });
+  const asked = (p.change_requests || []).some((r) => r.kind === 'edit' && r.changes.some((c) => c.field === 'is_exclusive'));
+  if (p.is_exclusive) return <div className="outcome-card"><ExclusiveContract p={p} canEdit nested /></div>;
+  return (
+    <div className="col gap-sm">
+      <div className="muted" style={{ fontSize: 12 }}>{t('Ссылка для собственника, загрузка подписанного PDF и «Без электронной подписи» появятся после сохранения эксклюзива.')}</div>
+      {asked ? <div className="alert alert-info">{t('Запрос на эксклюзив ждёт оператора — после подтверждения здесь появится ссылка для собственника')}</div>
+        : <Button loading={on.isPending} onClick={() => on.mutate()}><FileText size={16} />{t('Сохранить эксклюзив и открыть договор')}</Button>}
+    </div>
+  );
+}
+
 function EditModal({ p, open, onClose, repost }: { p: Property; open: boolean; onClose: () => void; repost?: boolean }) {
   const { toast, set } = useProp(p.id);
   type Form = Partial<Property> & { owner_name?: string; owner_phone?: string; owner_id?: number | null };
@@ -1808,6 +1829,7 @@ function EditModal({ p, open, onClose, repost }: { p: Property; open: boolean; o
                 ))}
               </div>
             ) : where.data ? <div className="alert alert-ok" style={{ fontSize: 13 }}>{t('На других сайтах этот объект не найден')}</div> : null)}
+          {v.is_exclusive && <ExclusiveInModal p={p} onSaved={() => setF((x) => { const { is_exclusive: _, ...rest } = x; return rest; })} />}
         </div>
       </div>
       <div className="divider" />
