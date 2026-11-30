@@ -26,3 +26,18 @@ def merge(path, fresh, key, seller="owner"):
     items = fresh + keep
     json.dump(items, open(path, "w"), ensure_ascii=False)
     return items
+
+
+# myhome.ge / livo.ge show at most 5 pages (120 ads) of any query: a deep pass walks price bands (USD, filter price_from/price_to),
+# each band is its own 5 pages, newest first. The frequent pass takes the first pages of the plain query.
+OWNER_BANDS = [(0, 250), (250, 300), (300, 350), (350, 400), (400, 450), (450, 500), (500, 600), (600, 700), (700, 850),
+               (850, 1100), (1100, 1600), (1600, 3000), (3000, None)]
+AGENT_BANDS = [(0, 350), (350, 500), (500, 700), (700, 1000), (1000, None)]
+
+
+def tnet_passes(deep):
+    """[(owner_type, extra query, pages)] of one myhome / livo fetch; 24 ads a page."""
+    if not deep:
+        return [("physical", "", 4), ("agent", "", 2)]
+    band = lambda a, b: f"&price_from={a}" + (f"&price_to={b}" if b else "")
+    return [("physical", band(a, b), 5) for a, b in OWNER_BANDS] + [("agent", band(a, b), 3) for a, b in AGENT_BANDS]

@@ -14,9 +14,7 @@ import httpx
 import seen
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"
-URL = "https://livo.ge/en/rent?deal_types=2&real_estate_types=1&cities=1&owner_type={}&currency_id=1&order_by=date&sequence=desc&page={}"
-SHALLOW = {"physical": 4, "agent": 2}  # owner_type -> pages (24 each), newest first
-DEEP = {"physical": 30, "agent": 10}
+URL = "https://livo.ge/en/rent?deal_types=2&real_estate_types=1&cities=1&owner_type={}&currency_id=2&order_by=date&sequence=desc&page={}"
 
 
 def flight(html):
@@ -38,20 +36,22 @@ def statements(html):
 def main(deep=False):
     items, ids = [], set()
     with httpx.Client(headers={"User-Agent": UA}, timeout=30, follow_redirects=True) as c:
-        for owner_type, n in (DEEP if deep else SHALLOW).items():
+        for owner_type, extra, n in seen.tnet_passes(deep):
             for page in range(1, n + 1):
-                r = c.get(URL.format(owner_type, page))
+                r = c.get(URL.format(owner_type, page) + extra)
                 r.raise_for_status()
-                batch = [i for i in statements(r.text) if i["deal_type_id"] == 2 and i["id"] not in ids]
+                got = [i for i in statements(r.text) if i["deal_type_id"] == 2]
+                batch = [i for i in got if i["id"] not in ids]
                 for i in batch:  # the site's own mark wins (TNET user_type, as on myhome); else the query's
                     ut = (i.get("user_type") or {}).get("type") or ("physical" if owner_type == "physical" else "agent")
                     i["_seller"] = "owner" if ut == "physical" else "agency"
                 ids.update(i["id"] for i in batch)
                 items += batch
-                print(owner_type, "page", page, len(batch))
+                print(owner_type, extra, "page", page, len(batch))
                 time.sleep(1)
-                if not batch:
+                if len(got) < 24:  # the last page (the site stops at 5)
                     break
+    items.sort(key=lambda i: i.get("last_updated") or "", reverse=True)  # price bands came one after another: newest first again
     assert items, "no rentals parsed: the page layout changed"
     items = seen.merge("raw/livo.json", items, lambda i: i["id"])
     print("saved", len(items))

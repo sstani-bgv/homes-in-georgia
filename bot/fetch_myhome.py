@@ -3,7 +3,7 @@ The JSON API needs login now, but search pages embed page data in __NEXT_DATA__;
 curl_cffi's Chrome TLS fingerprint gets past Cloudflare. Detail pages add the exact pin, the parameters list
 (amenities, pets), rent period, YouTube / 3D links and the rendered labels (Status, Condition, Heating, Parking,
 Bathrooms); cached by id, a refresh only opens pages of new listings (at most DETAIL_CAP a run, owners first).
-Passes: frequent (SHALLOW pages, newest by date) and `--deep` (DEEP pages); raw/myhome.json is rolling (seen.py).
+Passes: frequent (the first 4 pages, newest by date) and `--deep` (price bands, 5 pages each: the site stops at page 5); raw/myhome.json is rolling (seen.py).
 Phones are not stored."""
 import json
 import os
@@ -16,8 +16,6 @@ from curl_cffi import requests
 import seen
 
 URL = "https://www.myhome.ge/en/real-estate/?deal_types=2&real_estate_types=1&cities=1&owner_type={}&currency_id=2&page={}"
-SHALLOW = {"physical": 4, "agent": 2}  # owner_type -> pages (24 each), newest first
-DEEP = {"physical": 30, "agent": 10}
 DETAIL_CAP = 150
 DETAILS = "raw/myhome_details.json"
 KEEP = ("lat", "lng", "parameters", "balconies", "rent_period", "youtube_link", "3d_url", "condition", "total_floors")
@@ -49,20 +47,22 @@ def main(details_only=False, deep=False):
     if details_only:  # --details-only: detail pages for the listings already in raw/myhome.json
         return details(json.load(open("raw/myhome.json")))
     items, ids = [], set()
-    for owner_type, n in (DEEP if deep else SHALLOW).items():
+    for owner_type, extra, n in seen.tnet_passes(deep):
         for page in range(1, n + 1):
-            html = requests.get(URL.format(owner_type, page), impersonate="chrome", timeout=30).text
+            html = requests.get(URL.format(owner_type, page) + extra, impersonate="chrome", timeout=30).text
             qs = next_data(html)["props"]["pageProps"]["dehydratedState"]["queries"]
-            batch = [i for i in next(q["state"]["data"]["data"]["data"] for q in qs if q["queryKey"][:2] == ["statements", "list"])
-                     if i["id"] not in ids]
+            # past the last page (the site stops at 5) the page has no list query at all
+            got = next((q["state"]["data"]["data"]["data"] for q in qs if q["queryKey"][:2] == ["statements", "list"]), [])
+            batch = [i for i in got if i["id"] not in ids]
             for i in batch:  # the site's own mark wins: physical = owner, agent / broker = agency
                 i["_seller"] = "owner" if i["user_type"]["type"] == "physical" else "agency"
             ids.update(i["id"] for i in batch)
             items += batch
-            print(owner_type, "page", page, len(batch))
+            print(owner_type, extra, "page", page, len(batch))
             time.sleep(1)
-            if not batch:
+            if len(got) < 24:
                 break
+    items.sort(key=lambda i: i.get("last_updated") or "", reverse=True)  # price bands came one after another: newest first again
     assert items, "no listings parsed: the page layout changed"
     items = seen.merge("raw/myhome.json", items, lambda i: i["id"])
     print("saved", len(items))

@@ -104,6 +104,14 @@ class Rolling(unittest.TestCase):
         self.assertEqual([i["id"] for i in got], [4, 1, 3])  # 3 stays (1 day), 2 left (4 days)
         self.assertEqual(got[0]["_seller"], "owner")
 
+    def test_deep_pass_walks_price_bands_because_the_site_stops_at_page_5(self):
+        import seen
+        self.assertEqual(seen.tnet_passes(False), [("physical", "", 4), ("agent", "", 2)])
+        deep = seen.tnet_passes(True)
+        self.assertTrue(all(n <= 5 for _, _, n in deep))
+        self.assertEqual(deep[0], ("physical", "&price_from=0&price_to=250", 5))
+        self.assertEqual([x for x in deep if x[0] == "physical"][-1][1], "&price_from=3000")  # open-ended top band
+
     def test_seller_type_reaches_the_listing(self):
         mh = {**LIVO_ITEM, "_seller": "agency", "_seen": "2026-11-30T10:00:00+00:00"}
         it = ingest.from_myhome(mh)
