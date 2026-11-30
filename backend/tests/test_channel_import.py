@@ -166,3 +166,15 @@ def test_sale_fields_read_land_and_odd_prices():
     assert (f["address"], f["district"], f["price"], f["area"], f["bedrooms"]) == ("Mirian Mepe Street", "DidiDighomi", 87000, 475.0, None)
     f = CI.sale_fields("#Shekvetili\n📍Village Vakijvari\n#Land for #Sale\n📐 160 000 Sq.m\n💰 12$ per Sq.m")
     assert (f["price"], f["area"]) == (None, 160000.0)
+
+
+def test_a_hand_edited_sale_post_price_reaches_the_object(db, monkeypatch):
+    _fake(monkeypatch, [_post(77600, SALE)])
+    CI.run(db, CI.SALE_CHANNEL)
+    p = db.query(Property).one()
+    _fake(monkeypatch, [_post(77600, SALE.replace("212.500$", "225.000$"))])  # the operator edited the post
+    assert CI.run(db, CI.SALE_CHANNEL) == {"repriced": 1, "located": 0}
+    db.expire_all()
+    assert (float(p.price), p.post_fields["sale_price"]) == (225000, 225000)
+    assert db.query(Event).filter_by(action="price_from_post", entity_id=str(p.id)).count() == 1
+    assert CI.run(db, CI.SALE_CHANNEL) == {"located": 0}
