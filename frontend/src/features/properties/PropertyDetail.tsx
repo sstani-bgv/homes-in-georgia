@@ -2101,6 +2101,7 @@ export function PropertyDetail({ id, compact }: { id: number; compact?: boolean 
                 {t('В архиве')}{p.archived_at ? ` ${t('с {d}', { d: fmtDate(p.archived_at) })}` : ''} · <b>{ARCHIVE_REASON[p.archive_reason || ''] || p.archive_reason || t('причина не указана')}</b>
                 {p.archive_reason === 'duplicate' && p.duplicate_of ? <> {t('объекта')} <Link to={objLink(p.duplicate_of)}>#{p.duplicate_of}</Link></> : null}
                 {p.archive_comment ? ` · ${p.archive_comment}` : ''}
+                {canWork && !p.is_exclusive ? <><br />{t('Эксклюзив оформляется на объекте в работе: верните его («Снова в работу»), затем «Оформить эксклюзив».')}</> : null}
               </span>
               {(canWork && ['paused', 'unpublished', 'rented_by_owner', 'not_actual', 'idle_return'].includes(p.archive_reason || '')
                 || (p.owner?.agent?.id === user?.id && ['rented_by_owner', 'not_actual', 'idle_return'].includes(p.archive_reason || ''))) && <Resume p={p} />}

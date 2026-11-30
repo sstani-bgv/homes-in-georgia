@@ -261,6 +261,12 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
               <div className="span2 row row-wrap gap-lg">
                 <Switch checked={f.is_exclusive} onChange={(v) => !ro('is_exclusive') && upd('is_exclusive', v)} label={f.is_exclusive ? 'Эксклюзив объекта' : 'Неэксклюзив: агенту 50%'} />
                 <Switch checked={f.is_rerented} onChange={(v) => upd('is_rerented', v)} label="Повторная сдача" />
+                {pid && ro('is_exclusive') && !f.is_exclusive && (
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {obj?.status === 'archived' ? 'Объект в архиве: сначала «Снова в работу» на карточке, затем «Оформить эксклюзив». ' : 'Эксклюзив берётся из объекта: оформите его на карточке («Оформить эксклюзив»). '}
+                    <Link to={objLink(pid)}>Открыть объект #{pid}</Link>
+                  </div>
+                )}
               </div>
             </div>
           </div>
