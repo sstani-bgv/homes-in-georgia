@@ -2,7 +2,7 @@
 import json
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import event
@@ -18,6 +18,21 @@ log = logging.getLogger(__name__)
 
 def now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def add_work_minutes(start: datetime, minutes: float, hours: tuple[time, time] = (time(10), time(22))) -> datetime:
+    """`start` + `minutes` counting only inside the daily window [from, to) in the business timezone (SLA timers).
+    Outside the window the clock waits for the next opening. Same-day windows only (from < to)."""
+    t, left = start.astimezone(TZ), timedelta(minutes=minutes)
+    while True:
+        open_, close = (t.replace(hour=h.hour, minute=h.minute, second=0, microsecond=0) for h in hours)
+        if t < open_:
+            t = open_
+        if t < close:
+            if t + left <= close:
+                return (t + left).astimezone(start.tzinfo or timezone.utc)
+            left -= close - t
+        t = open_ + timedelta(days=1)
 
 
 def now_text() -> str:

@@ -338,3 +338,22 @@ def test_worker_main_lane_skips_the_slow_jobs(db):
     assert {j.kind for j in jobs.due(db)} == {"dup_scan", "tg_repost"}
     db.rollback()
     assert db.query(Job).count() == 2
+
+
+def test_add_work_minutes():
+    from datetime import datetime
+    from app.services.common import TZ, add_work_minutes
+    at = lambda d, h, m: datetime(2026, 12, d, h, m, tzinfo=TZ)
+    assert add_work_minutes(at(1, 8, 0), 5) == at(1, 10, 5)      # before the day starts
+    assert add_work_minutes(at(1, 12, 0), 5) == at(1, 12, 5)     # inside
+    assert add_work_minutes(at(1, 21, 58), 5) == at(2, 10, 3)    # across the end of the day
+    assert add_work_minutes(at(1, 23, 0), 5) == at(2, 10, 5)     # after closing
+
+
+def test_night_lead_deadline_waits_for_morning(db, monkeypatch):
+    from datetime import datetime
+    from app.services import common
+    night = datetime(2026, 12, 1, 3, 0, tzinfo=common.TZ)  # 03:00 Tbilisi
+    monkeypatch.setattr(leads, "now", lambda: night)
+    lead = leads.create_from_like(db, make_client(db).id, make_listing(db).id)
+    assert lead.sla_due_at.astimezone(common.TZ) == datetime(2026, 12, 1, 10, 5, tzinfo=common.TZ)

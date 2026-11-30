@@ -509,6 +509,13 @@ function SettingsAdmin() {
           <Switch checked={str('sla_enabled') !== '0'} onChange={(v) => setK('sla_enabled', v ? '1' : '0')} label={t('SLA включён')} />
           <div className="muted" style={{ fontSize: 12 }}>{t('Выключите — у заявок пропадут таймеры, напоминания и эскалации по срокам. Включите — сроки снова считаются с ближайшего шага заявки.')}</div>
         </div>
+        <div className="col" style={{ marginBottom: 12 }}>
+          <div className="form-grid">
+            <Field label={t('Рабочие часы: с')}><Input type="time" value={str('sla_work_from') || '10:00'} onChange={(e) => setK('sla_work_from', e.target.value)} /></Field>
+            <Field label={t('до')}><Input type="time" value={str('sla_work_to') || '22:00'} onChange={(e) => setK('sla_work_to', e.target.value)} /></Field>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>{t('Время Тбилиси. Вне этих часов таймер заявки стоит: заявка в 08:00 получит срок от 10:00. Уведомление о новой заявке приходит сразу.')}</div>
+        </div>
         <div className="form-grid">
           <Field label={t('Оператор берёт заявку')}><Input type="number" value={str('sla_operator_take_min')} onChange={(e) => setK('sla_operator_take_min', e.target.value)} /></Field>
           <Field label={t('Агент вводит время')}><Input type="number" value={str('sla_agent_slots_min')} onChange={(e) => setK('sla_agent_slots_min', e.target.value)} /></Field>

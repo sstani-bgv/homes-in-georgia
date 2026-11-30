@@ -11,7 +11,7 @@ from app.config import settings as env
 from app.models import (FIELD_SQL, ChannelPost, Client, Event, Lead, LeadEvent, LeadSlot, Listing, Owner, Property,
                         Reaction, User, at_least, is_field)
 from app.services import catalog, jobs, settings
-from app.services.common import aware, get_or_404, jload, log_event, notify_later, now, now_text
+from app.services.common import add_work_minutes, aware, get_or_404, jload, log_event, notify_later, now, now_text
 from app.services.dedup import extract_phones, owner_phones
 from app.services.errors import DomainError, forbidden
 from app.telegram import notify, texts
@@ -59,8 +59,9 @@ def _set_sla(db: Session, lead: Lead, stage: str | None):
         lead.sla_stage = lead.sla_due_at = None
         return
     minutes = settings.sla_minutes(db, stage)
-    lead.sla_stage, lead.sla_due_at = stage, now() + timedelta(minutes=minutes)
-    jobs.schedule(db, "lead_sla", lead.id, now() + timedelta(minutes=minutes * 0.6),
+    hours, t0 = settings.work_hours(db), now()  # counted in working hours only; notices of a new lead go out at once
+    lead.sla_stage, lead.sla_due_at = stage, add_work_minutes(t0, minutes, hours)
+    jobs.schedule(db, "lead_sla", lead.id, add_work_minutes(t0, minutes * 0.6, hours),
                   {"stage": stage, "phase": "warning"})
 
 

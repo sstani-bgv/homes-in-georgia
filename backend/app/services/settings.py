@@ -11,6 +11,7 @@ DEFAULTS = {
     "final_llm": "on", "auto_push_variants": "0",  # 0: new variants only by «Ещё» (a client's message refines the request)
     "sla_operator_take_min": str(env.SLA_OPERATOR_TAKE_MIN), "sla_agent_slots_min": str(env.SLA_AGENT_SLOTS_MIN),
     "sla_slots_to_client_min": str(env.SLA_SLOTS_TO_CLIENT_MIN), "client_promise_min": str(env.CLIENT_PROMISE_MIN),
+    "sla_work_from": "10:00", "sla_work_to": "22:00",  # SLA timers run only inside these hours (Asia/Tbilisi, David 11-30)
     "sla_enabled": "1",  # 0: no step deadlines on leads (no timers, reminders, escalations)
     "take_idle_min": "1440",  # an object taken from «Новые объявления» and not in work goes back after N min (a day, David 11-22); 0 = off
     "owner_lease_remind_days": "30,7",  # «Собственник сдал»: Telegram to the agent N days before the lease ends
@@ -73,6 +74,13 @@ def validate(body: dict) -> None:
             raise DomainError("bad_setting", f"{k} must be a whole number of minutes in 1..1440")
 
 
+    for k in ("sla_work_from", "sla_work_to"):
+        if k in body:
+            try:
+                from datetime import time
+                time.fromisoformat(str(body[k]))
+            except ValueError:
+                raise DomainError("bad_setting", f"{k} must be HH:MM")
     if "owner_lease_remind_days" in body:
         v = str(body["owner_lease_remind_days"]).replace(" ", "")
         if v and any(not x.isdecimal() or int(x) > 365 for x in v.split(",")):
@@ -104,6 +112,17 @@ def sla_minutes(db: Session, stage: str) -> int:
         return int(float(get(db, f"sla_{stage}_min") or 0)) or 5
     except ValueError:
         return 5
+
+
+def work_hours(db: Session) -> tuple:
+    from datetime import time
+    try:
+        a, b = (time.fromisoformat(get(db, k) or "") for k in ("sla_work_from", "sla_work_to"))
+        if a < b:
+            return a, b
+    except ValueError:
+        pass
+    return time(10), time(22)
 
 
 def client_promise_min(db: Session) -> int:
