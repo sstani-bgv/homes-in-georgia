@@ -9,7 +9,7 @@ import re
 import httpx
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"
-URL = "https://livo.ge/en/s?deal_types=2&real_estate_types=1&cities=1&owner_type=physical&currency_id=1&page={}"
+URL = "https://livo.ge/en/rent?deal_types=2&real_estate_types=1&cities=1&owner_type=physical&currency_id=1&order_by=date&sequence=desc&page={}"
 PAGES = 4  # 24 per page
 
 

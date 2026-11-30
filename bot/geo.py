@@ -38,6 +38,8 @@ def geocode(q):
             hits = r.json()
         except (httpx.HTTPError, ValueError):
             return None  # not cached: retry next time
+        if not isinstance(hits, list):  # 2026-11-30: an error dict (rate limit etc.) crashed ingest with KeyError 0
+            return None  # not cached: retry next time
         _cache[q] = [float(hits[0]["lat"]), float(hits[0]["lon"])] if hits else None
         json.dump(_cache, open(CACHE_PATH, "w"), ensure_ascii=False)
         return tuple(_cache[q]) if _cache[q] else None
