@@ -91,3 +91,23 @@ def test_competitor_filter_ours(db, client):
     assert ids() == {"tg_rival_flats_7", "tg_rival_flats_8"}
     assert ids(flag="ours") == {"tg_rival_flats_7"}
     assert ids(flag="not_ours") == {"tg_rival_flats_8"}
+
+
+def test_feed_seller_filter_owners_by_default(db, client):
+    """Agencies' / developers' ads of the sites (listings.seller_type): the feed shows owners as before, «Агентства» / «Все»
+    on request (owners first), the agency ad is labelled, and the counters of the dashboard stay the owners'."""
+    agent = make_user(db, "agent")
+    make_listing(db, "mh1")
+    make_listing(db, "mh2", seller_type="agency", first_seen="2999-01-01T00:00:00+00:00")  # newer than the owner's
+    ids = lambda **kw: [x["id"] for x in client.get("/api/listings/new", params=kw, headers=auth(agent)).json()["items"]]
+    assert ids() == ["mh1"]
+    assert ids(seller="agency") == ["mh2"]
+    assert ids(seller="all") == ["mh1", "mh2"]  # the agency's ad ranks below, though it is newer
+    assert ids(seller="all", flag="owner") == ["mh1"]
+    ad = client.get("/api/listings/new", params={"seller": "agency"}, headers=auth(agent)).json()["items"][0]
+    assert ad["seller_type"] == "agency" and ad["ai_flags"]["agency"] and not ad["ai_flags"]["owner"]
+    assert "объявление агентства" in ad["ai_flags"]["reasons"]
+    src = lambda **kw: {x["value"]: x["count"] for x in client.get("/api/listings/new/facets", params=kw, headers=auth(agent)).json()["sources"]}
+    assert src() == {"ss": 1} and src(seller="all") == {"ss": 2}
+    take = P.take(db, "mh2", agent)  # an agency's ad is not blocked: it is taken like any other
+    assert take.listing_id == "mh2"

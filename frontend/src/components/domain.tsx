@@ -65,6 +65,7 @@ export function AiFlagBadges({ flags }: { flags?: AiFlags | null }) {
   return (
     <>
       {flags.owner && <Badge tone="ok" title={reasons}>{t('собственник')}</Badge>}
+      {flags.agency && <Badge tone="blue" title={t('Объявление агентства или застройщика: на сайте продавец не собственник')}>{t('Агентство')}</Badge>}
       {flags.agent_suspect && <Badge tone="warn" title={reasons}>{t('похоже на агента')}</Badge>}
       {flags.duplicate && <Badge tone="red" title={reasons}>{t('дубль')}</Badge>}
     </>

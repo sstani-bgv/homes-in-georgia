@@ -86,3 +86,48 @@ class Korter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Rolling(unittest.TestCase):
+    """What the fetchers hand to ingest: rolling raw files (seen.py), the seller label, the agencies' share."""
+
+    def test_merge_keeps_what_a_short_pass_did_not_see(self):
+        import tempfile
+        import seen
+        path = os.path.join(tempfile.mkdtemp(), "x.json")
+        seen.merge(path, [{"id": 1}, {"id": 2, "_seller": "agency"}], lambda i: i["id"])
+        old = json.load(open(path))
+        old[1]["_seen"] = seen.stamp(4)  # id 2 unseen for 4 days
+        old.append({"id": 3, "_seen": seen.stamp(1)})
+        json.dump(old, open(path, "w"))
+        got = seen.merge(path, [{"id": 4}, {"id": 1}], lambda i: i["id"])  # a 4-page pass saw 4 and 1 only
+        self.assertEqual([i["id"] for i in got], [4, 1, 3])  # 3 stays (1 day), 2 left (4 days)
+        self.assertEqual(got[0]["_seller"], "owner")
+
+    def test_seller_type_reaches_the_listing(self):
+        mh = {**LIVO_ITEM, "_seller": "agency", "_seen": "2026-11-30T10:00:00+00:00"}
+        it = ingest.from_myhome(mh)
+        self.assertEqual((it["seller_type"], it["seen"]), ("agency", "2026-11-30T10:00:00+00:00"))
+        self.assertEqual(ingest.from_livo(LIVO_ITEM)["seller_type"], "owner")  # an old raw file: owners
+        ingest.KR_DETAILS["1014837"] = {"seller_type": "developer"}
+        try:
+            self.assertEqual(ingest.from_korter(KORTER_ITEM)["seller_type"], "agency")  # the detail page's own label wins
+            ingest.KR_DETAILS["1014837"] = {"seller_type": "owner"}
+            self.assertEqual(ingest.from_korter({**KORTER_ITEM, "_seller": "agency"})["seller_type"], "owner")
+        finally:
+            ingest.KR_DETAILS.clear()
+
+    def test_same_params_far_apart_are_not_one_flat(self):
+        a = {"floor": 5, "bedrooms": 2, "area": 80, "price_usd": 900, "point": ((41.71, 44.76), "дом")}
+        self.assertTrue(ingest.same_flat(a, {**a, "point": ((41.712, 44.761), "дом")}))
+        self.assertFalse(ingest.same_flat(a, {**a, "point": ((41.76, 44.85), "дом")}))  # 8 km away
+        self.assertTrue(ingest.same_flat(a, {**a, "point": None}))  # no pin on one side: the old rule
+
+    def test_new_ads_cap_takes_owners_first(self):
+        old = ingest.INDEX_MAX_NEW
+        ingest.INDEX_MAX_NEW = 2
+        try:
+            mk = lambda n: {"id": f"mh{n}", "source": "myhome.ge", "photo_urls": ["x"]}
+            self.assertEqual([i["id"] for i in ingest.cap_new([mk(1), mk(2), mk(3), {"id": "fb1", "source": "fb:g"}])], ["mh1", "mh2", "fb1"])
+        finally:
+            ingest.INDEX_MAX_NEW = old

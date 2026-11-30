@@ -1431,7 +1431,7 @@ function ReviewStep({ p }: { p: Property }) {
       {p.is_exclusive && <ExclusiveContract p={p} canEdit />}
       <span className="label">{t('Автопроверки')}</span>
       <div className="col gap-sm">
-        <div className="row gap-sm"><AiFlagBadges flags={p.ai_flags} />{!p.ai_flags?.owner && !p.ai_flags?.agent_suspect && !p.ai_flags?.duplicate && <span className="muted">{t('Меток ИИ нет')}</span>}</div>
+        <div className="row gap-sm"><AiFlagBadges flags={p.ai_flags} />{!p.ai_flags?.owner && !p.ai_flags?.agent_suspect && !p.ai_flags?.agency && !p.ai_flags?.duplicate && <span className="muted">{t('Меток ИИ нет')}</span>}</div>
         <DupCheck value={p.dup_check} />
         {p.room_picker !== false && (missing.length ? <div className="alert alert-info">{t('Комнаты не отмечены (необязательно):')} {missing.map(roomT).join(', ')}</div> : <div className="alert alert-ok">{t('Все основные комнаты отмечены')}</div>)}
         {p.owner?.is_agent && <div className="alert alert-warn">{t('Телефон собственника отмечен как агентский')}</div>}

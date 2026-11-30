@@ -201,10 +201,10 @@ def stats(db: Session, user: User, mine: bool = False) -> dict:
     mine_l = () if staff else (Lead.agent_id == user.id,)
     mine_d = () if staff else (Deal.agent_id == user.id,)
     base = (Property.published_at.isnot(None),)
-    from app.services.properties import _untaken
+    from app.services.properties import _seller, _untaken
     linked = select(PropertyListing.listing_id).join(Property, Property.id == PropertyListing.property_id).where(
         Property.listing_id.is_distinct_from(PropertyListing.listing_id))
-    feed = (*_untaken(), Listing.id.not_in(linked))  # = the «Новые объявления» feed (properties.new_listings)
+    feed = (*_untaken(), *_seller("owner"), Listing.id.not_in(linked))  # = the «Новые объявления» feed (properties.new_listings)
     new_l = ("new", "operator_taken") if staff else ("agent_assigned",)
     open_l = (Lead.archived_at.is_(None), Lead.status.not_in(("rented", "refused", *new_l)))
     if not staff:  # an agent's board starts after the operator

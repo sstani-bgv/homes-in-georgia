@@ -69,7 +69,7 @@ export const api = {
     decideMatch: (id: string, pid: number, same: boolean) => http.post<{ ok: boolean; status: string }>(`/listings/${id}/matches/${pid}`, { same }),
     dismiss: (id: string) => http.post<{ ok: boolean }>(`/listings/${id}/dismiss`),
     agent: (id: string, body: { owner_name?: string; owner_phone?: string }) => http.post<{ ok: boolean }>(`/listings/${id}/agent`, body),
-    facets: (competitor?: boolean) => http.get<Record<'sources' | 'districts' | 'metros', { value: string; count: number; label?: string }[]>>('/listings/new/facets', competitor ? { competitor: 1 } : undefined),
+    facets: (competitor?: boolean, seller?: string) => http.get<Record<'sources' | 'districts' | 'metros', { value: string; count: number; label?: string }[]>>('/listings/new/facets', competitor ? { competitor: 1 } : seller ? { seller } : undefined),
     get: (id: string) => then(http.get<Listing>(`/listings/${id}`), normListing),
     /** «Похожие объекты»: our objects (the archive too) and the live ads of every site */
     similar: (id: string) => http.get<{ items: SimilarItem[] }>(`/listings/${id}/similar`),
@@ -351,4 +351,4 @@ export const api = {
 };
 
 export type PropertyScope = { status?: string; agent_id?: number; mine?: number; base?: number; deal?: 'rent' | 'sale' };
-export type ListingFilter = { q?: string; source?: string[]; flag?: string; district?: string[]; metro?: string; bedrooms?: string; price_min?: string; price_max?: string; known?: string; competitor?: string; prop_type?: string };
+export type ListingFilter = { q?: string; source?: string[]; flag?: string; district?: string[]; metro?: string; bedrooms?: string; price_min?: string; price_max?: string; known?: string; competitor?: string; prop_type?: string; seller?: string };

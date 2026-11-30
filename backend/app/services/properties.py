@@ -152,8 +152,9 @@ def listing_flags(listing: Listing) -> dict:
     suspect = bool(listing.agent_suspect) or bool(reasons)
     # "duplicate" = the agency channel already has this flat; the same flat on several other sites is merged, not a dup
     in_channel = "agency" in dups
-    return {"owner": not suspect, "agent_suspect": suspect, "duplicate": in_channel,
-            "reasons": reasons + (["уже есть в канале агентства"] if in_channel else [])}
+    agency = listing.seller_type == "agency"  # the site's own label (myhome / livo / ss / korter), not a suspicion
+    return {"owner": not suspect and not agency, "agent_suspect": suspect, "agency": agency, "duplicate": in_channel,
+            "reasons": reasons + (["объявление агентства"] if agency else []) + (["уже есть в канале агентства"] if in_channel else [])}
 
 
 # ---------------------------------------------------------------- listings (C1)
@@ -161,7 +162,7 @@ def listing_flags(listing: Listing) -> dict:
 def listing_out(listing: Listing, full: bool = False) -> dict:
     photos = jload(listing.photos, []) or []
     d = {"id": listing.id, "status": listing.status, "source": listing.source, "source_type": source_type_of(listing),
-         "price_usd": listing.price_usd, "area": listing.area, "floor": listing.floor, "bedrooms": listing.bedrooms,
+         "seller_type": listing.seller_type, "price_usd": listing.price_usd, "area": listing.area, "floor": listing.floor, "bedrooms": listing.bedrooms,
          "address": listing.address, "district": listing.district, "lat": listing.lat, "lng": listing.lng,
          "description": listing.description_ru, "photos": [f"/api/listing-photos/{listing.id}/{i}" for i in range(len(photos))],
          "ai_flags": listing_flags(listing), "first_seen": listing.first_seen, "updated_at": listing.updated_at,
@@ -193,6 +194,11 @@ def competitor_sources():
     return select(prefix + Source.key).where(cast(Source.options, JSONB)["competitor"].astext == "true")
 
 
+def _seller(seller: str | None):
+    """«Собственники» (default) / «Агентства» / «Все» of the feed: listings.seller_type."""
+    return (Listing.seller_type == seller,) if seller in ("owner", "agency") else ()
+
+
 def _untaken():
     t = Property.__table__  # core table: a deleted object's ad stays out of «Новые объявления» (no ORM deleted filter here)
     taken = select(t.c.listing_id).where(t.c.listing_id.isnot(None), (t.c.status != "archived") | t.c.deleted_at.isnot(None))
@@ -203,12 +209,13 @@ def _untaken():
 def new_listings(db: Session, q: str | None = None, source: str | list[str] | None = None, flag: str | None = None,
                  limit: int = 50, offset: int = 0, district: str | list[str] | None = None, metro: str | None = None,
                  price_min: int | None = None, price_max: int | None = None, bedrooms: str | None = None,
-                 known: bool = False, competitor: bool = False, prop_type: str | None = None) -> dict:
+                 known: bool = False, competitor: bool = False, prop_type: str | None = None, seller: str = "owner") -> dict:
     """Listings not yet taken into work, newest first. competitor=True: instead every ad of the competitor sources
     (any status, the ones linked to our objects too: they show «Уже в базе»). `source` is a type (ss, facebook…) or an exact source (fb:group);
     `source` and `district` take one value or a list (any of them).
-    Ads the matcher already linked to an object («уже известные») are hidden unless known=True; known_total counts them."""
-    stmt = select(Listing).where(Listing.source.in_(competitor_sources())) if competitor else select(Listing).where(*_untaken())
+    Ads the matcher already linked to an object («уже известные») are hidden unless known=True; known_total counts them.
+    seller: owner (default: what the agents work on) | agency (agencies' / developers' ads of the sites) | all (owners first)."""
+    stmt = select(Listing).where(Listing.source.in_(competitor_sources())) if competitor else select(Listing).where(*_untaken(), *_seller(seller))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where(or_(Listing.address.ilike(like), Listing.district.ilike(like), Listing.text.ilike(like),
@@ -232,7 +239,7 @@ def new_listings(db: Session, q: str | None = None, source: str | list[str] | No
         kind = cast(Listing.details, JSONB)["property"].astext
         stmt = stmt.where(or_(kind == prop_type, kind.is_(None)) if prop_type == "apartment" else kind == prop_type)
     if flag == "owner":
-        stmt = stmt.where(Listing.agent_suspect == 0, Listing.agent_reasons == "[]")
+        stmt = stmt.where(Listing.agent_suspect == 0, Listing.agent_reasons == "[]", Listing.seller_type == "owner")
     elif flag == "agent_suspect":
         stmt = stmt.where(or_(Listing.agent_suspect == 1, Listing.agent_reasons != "[]"))
     elif flag in ("in_base", "in_archive"):
@@ -253,7 +260,10 @@ def new_listings(db: Session, q: str | None = None, source: str | list[str] | No
     if not known and not competitor:
         stmt = stmt.where(Listing.id.not_in(linked))
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
-    rows = list(db.scalars(stmt.order_by(Listing.first_seen.desc(), Listing.id).limit(limit).offset(offset)))
+    order = [Listing.first_seen.desc(), Listing.id]
+    if seller == "all" and not competitor:  # an agency's ad ranks below the owners' (it often repeats an owner's flat)
+        order.insert(0, (Listing.seller_type == "agency").asc())
+    rows = list(db.scalars(stmt.order_by(*order).limit(limit).offset(offset)))
     ids = [r.id for r in rows]
     sim, refused, objs = similar_for(db, ids), refusals_for(db, ids), known_objects(db, ids)
     from app.services import demand
@@ -460,9 +470,9 @@ def mark_listing_agent(db: Session, listing_id: str, actor: User, name: str | No
     return x
 
 
-def new_listing_facets(db: Session, competitor: bool = False) -> dict:
+def new_listing_facets(db: Session, competitor: bool = False, seller: str = "owner") -> dict:
     """Filter options with counts over the same untaken listings (or the competitor ads): exact sources, districts, metro."""
-    scope = (Listing.source.in_(competitor_sources()),) if competitor else _untaken()
+    scope = (Listing.source.in_(competitor_sources()),) if competitor else (*_untaken(), *_seller(seller))
 
     def facet(col):
         rows = db.execute(select(col, func.count()).where(*scope, col.isnot(None), col != "")
@@ -2866,7 +2876,7 @@ def _who(l: Listing, competitors: set[str]) -> str | None:
     ut = d.get("user_type") if isinstance(d, dict) else None
     if ut:  # myhome's own mark on a copy: physical | agent | broker
         return "собственник" if ut == "physical" else "агент"
-    if l.source in competitors or l.source == "agency" or l.agent_suspect or (l.agent_reasons or "[]") != "[]":
+    if l.source in competitors or l.source == "agency" or l.agent_suspect or l.seller_type == "agency" or (l.agent_reasons or "[]") != "[]":
         return "агент"
     return "собственник" if l.status in ("published", "pending_review") else None
 

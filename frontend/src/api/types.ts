@@ -85,6 +85,8 @@ export interface AuthOut { access_token: string; token_type?: string; user: User
 export interface AiFlags {
   owner?: boolean;
   agent_suspect?: boolean;
+  /** the site itself marks the ad as an agency's / developer's (listings.seller_type) */
+  agency?: boolean;
   duplicate?: boolean;
   reasons?: string[];
 }
@@ -104,6 +106,7 @@ export interface Listing {
   area?: number | null;
   photos?: string[];
   ai_flags?: AiFlags | null;
+  seller_type?: 'owner' | 'agency';
   created_at?: string | null;
   taken_by?: UserRef | null;
   property_id?: number | null;

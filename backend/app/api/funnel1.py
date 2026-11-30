@@ -30,14 +30,16 @@ def listings_new(q: str | None = None, source: list[str] | None = Query(None), f
                  price_min: int | None = Query(None, ge=0), price_max: int | None = Query(None, ge=0),
                  limit: int = Query(50, ge=0, le=500), offset: int = Query(0, ge=0), known: int = 0, competitor: int = 0,
                  prop_type: Literal["apartment", "house", "commercial"] | None = None,
+                 seller: Literal["owner", "agency", "all"] = "owner",
                  db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
     return P.new_listings(db, q, source, flag, limit, offset, district, metro, price_min, price_max, bedrooms, bool(known),
-                          bool(competitor), prop_type)
+                          bool(competitor), prop_type, seller)
 
 
 @router.get("/listings/new/facets")
-def listings_new_facets(competitor: int = 0, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
-    return P.new_listing_facets(db, bool(competitor))
+def listings_new_facets(competitor: int = 0, seller: Literal["owner", "agency", "all"] = "owner",
+                        db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    return P.new_listing_facets(db, bool(competitor), seller)
 
 
 @router.get("/listings/{listing_id}")

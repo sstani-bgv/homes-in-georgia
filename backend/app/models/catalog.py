@@ -33,6 +33,7 @@ class Listing(Base):
     __table_args__ = (
         CheckConstraint("status IN ('published', 'pending_review', 'rejected', 'gone', 'copy')", name="listings_status_check"),
         CheckConstraint("decision IN ('approved', 'rejected')", name="listings_decision_check"),
+        CheckConstraint("seller_type IN ('owner', 'agency')", name="listings_seller_type_check"),
         Index("listings_status", "status"),
     )
     id = Column(Text, primary_key=True)
@@ -70,6 +71,7 @@ class Listing(Base):
     looks = Column(Text)
     agent_reasons = Column(Text, nullable=False, server_default="[]")
     agent_suspect = Column(Integer, nullable=False, server_default=text("0"))
+    seller_type = Column(Text, nullable=False, server_default="owner")  # owner | agency: the site's own label (migration 0041)
     details = Column(Text, nullable=False, server_default="{}")
     text = Column(Text)
     first_seen = Column(Text, nullable=False)

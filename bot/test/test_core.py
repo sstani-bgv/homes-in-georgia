@@ -35,6 +35,12 @@ class Base(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def age(self, id, days):
+        """last_seen of a listing `days` ago: the fetchers did not see it for that long"""
+        import seen
+        with db.tx() as c:
+            c.execute("UPDATE listings SET last_seen = ? WHERE id = ?", (seen.stamp(days), id))
+
     def sync(self, ok, dropped=(), full=True):
         Path(self.listings).write_text(json.dumps(ok))
         Path(self.dropped).write_text(json.dumps(list(dropped)))
@@ -115,6 +121,29 @@ class SyncTest(Base):
         i = core.listing("ss1")
         self.assertEqual((i["lat"], i["urls"], i["features"]), (41.71, ["https://example/ss1"], ["балкон"]))
 
+    def test_site_listing_gone_only_after_days_unseen(self):
+        rows = [item("ss1"), item("mh1", "myhome.ge"), item("fb1", "fb:g")]
+        self.sync(rows)
+        self.sync(rows[1:])  # the frequent pass saw 4 pages: ss1 is not among them
+        self.assertEqual(self.status("ss1"), "published")
+        self.age("ss1", 2)
+        self.age("mh1", 4)
+        self.sync([item("ss2"), rows[2]])  # no myhome ad was fetched at all: its fetch is broken, not the market
+        self.assertEqual((self.status("ss1"), self.status("mh1")), ("published", "published"))
+        self.sync([item("ss2"), item("mh2", "myhome.ge"), rows[2]])  # myhome answers again, mh1 is 4 days unseen
+        self.assertEqual((self.status("ss1"), self.status("mh1")), ("published", "gone"))
+        self.sync([item("ss2"), item("mh2", "myhome.ge"), item("ss1", seen=db.now())])  # ss1 is back; fb1 is not a site: gone at once
+        self.assertEqual((self.status("ss1"), self.status("fb1")), ("published", "gone"))
+
+    def test_agency_ads_are_labelled_not_suspected(self):
+        self.sync([item("mh1", "myhome.ge", seller_type="agency", agent_suspect=True, agent_reason="комиссия", text="Our agency"),
+                   item("mh2", "myhome.ge", agent_suspect=True), item("mh3", "myhome.ge")])
+        got = {i: self.status(i) for i in ("mh1", "mh2", "mh3")}
+        self.assertEqual(got, {"mh1": "published", "mh2": "pending_review", "mh3": "published"})
+        with db.tx() as c:
+            kinds = dict(c.execute("SELECT id, seller_type FROM listings").fetchall())
+        self.assertEqual(kinds, {"mh1": "agency", "mh2": "owner", "mh3": "owner"})
+
     def test_moderate_all_and_gone(self):
         rows = [item(f"ss{n}") for n in range(4)] + [item("tg_x_1", "tg:x"), item("fb1", "fb:g"), item("tg1", "agency")]
         self.sync(rows)
@@ -125,10 +154,15 @@ class SyncTest(Base):
         core.moderate("fb1", True, None)  # a human decision survives the next sync
         self.sync(rows)
         self.assertEqual(self.status("fb1"), "published")
-        self.sync(rows[1:])  # ss0 left the market
+        self.sync(rows[1:])  # ss0 is not on the fetched pages this time: one pass proves nothing
+        self.assertEqual(self.status("ss0"), "published")
+        self.age("ss0", 4)  # unseen for 4 days (GONE_DAYS = 3)
+        self.sync(rows[1:])
         self.assertEqual(self.status("ss0"), "gone")
-        self.sync(rows[:1])  # broken ingest (1 of 6): nothing is marked gone
+        self.assertEqual(self.status("fb1"), "published")
+        self.sync(rows[:1])  # broken ingest (1 of 6): nothing else is marked gone
         self.assertEqual(self.status("ss2"), "published")
+        self.assertEqual(self.status("fb1"), "published")
         self.sync(rows)  # ss0 is back
         self.assertEqual(self.status("ss0"), "published")
 

@@ -31,6 +31,8 @@ const sourceName = (s: string, label?: string) => {
 };
 // «Тип» of the feed (Irakli 11-17): the parsers' details.property (backend new_listings prop_type)
 const PROP_TYPES = [{ value: 'apartment', label: t('Квартира') }, { value: 'house', label: t('Частный дом') }, { value: 'commercial', label: t('Коммерция') }];
+// «Продавец» of the feed: owners (the default, what the agents work on) / agencies' and developers' ads of the sites / both (backend `seller`)
+const SELLERS = [{ value: 'agency', label: t('Агентства') }, { value: 'all', label: t('Все') }];
 const BEDS = [{ value: '0', label: t('Студия') }, { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: '4', label: '4+' }];
 
 type Facet = { value: string; count: number; label?: string }[];
@@ -129,11 +131,11 @@ function RentListings({ base = '', competitor = false }: { base?: string; compet
   const toast = useToast();
   const navigate = useNavigate();
   const [peek, setPeek] = useState<{ id: number; listing: Listing; reasons?: string[] } | null>(null);
-  const q = competitor ? { ...f, flag: f.flag === 'ours' || f.flag === 'not_ours' ? f.flag : '', known: '', competitor: '1' } : f;
+  const q = competitor ? { ...f, flag: f.flag === 'ours' || f.flag === 'not_ours' ? f.flag : '', known: '', competitor: '1', seller: '' } : f;
   const { data, isLoading, isFetching, error } = useQuery({ queryKey: ['listings', 'new', q, view === 'map' ? -1 : page], queryFn: () => (view === 'map' ? api.listings.new(q, MAP_LIMIT) : api.listings.new(q, FEED_PAGE, page * FEED_PAGE)), placeholderData: (p) => p });
   // ads taken / marked from the last page can empty it: step back to the last one that has cards
   useEffect(() => { const last = Math.max(0, Math.ceil((data?.total ?? 0) / FEED_PAGE) - 1); if (data && view === 'list' && page > last) setPage(last); }, [data?.total]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { data: facets } = useQuery({ queryKey: ['listings', 'facets', competitor], queryFn: () => api.listings.facets(competitor), staleTime: 60_000 });
+  const { data: facets } = useQuery({ queryKey: ['listings', 'facets', competitor, f.seller], queryFn: () => api.listings.facets(competitor, f.seller), staleTime: 60_000 });
   const filtered = Object.entries(f).some(([k, v]) => (Array.isArray(v) ? v.length : v) && k !== 'q' && k !== 'known');
   // possible_duplicate (Stanislav 11-17): the ad may already be our object — the agent looks first (TakeCheck)
   const [dupCheck, setDupCheck] = useState<{ id: string; items: SimilarItem[] } | null>(null);
@@ -234,8 +236,12 @@ function RentListings({ base = '', competitor = false }: { base?: string; compet
           { value: '', label: t('Все') }, { value: 'owner', label: t('Собственник') }, { value: 'agent_suspect', label: t('Агент?') },
           // the card's red label «В базе / В архиве по этому адресу» (11-13; the old «Дубль» = agency channel matched nothing)
           { value: 'in_base', label: t('В базе') }, { value: 'in_archive', label: t('В архиве') }] }}
-        boxes={<div className="fbox"><span className="flabel">{t('Тип')}</span>
-          <Select aria-label={t('Тип')} value={f.prop_type || ''} onChange={(e) => set('prop_type')(e.target.value)} placeholder={t('Любой')} options={PROP_TYPES} /></div>}
+        boxes={<>
+          <div className="fbox"><span className="flabel">{t('Тип')}</span>
+            <Select aria-label={t('Тип')} value={f.prop_type || ''} onChange={(e) => set('prop_type')(e.target.value)} placeholder={t('Любой')} options={PROP_TYPES} /></div>
+          {!competitor && <div className="fbox"><span className="flabel">{t('Продавец')}</span>
+            <Select aria-label={t('Продавец')} value={f.seller || ''} onChange={(e) => set('seller')(e.target.value)} placeholder={t('Собственники')} options={SELLERS} /></div>}
+        </>}
         found={data ? t('Найдено: {n}', { n: data.total ?? itemsOf(data).length }) : ''} filtered={filtered} onReset={() => setF({ q: f.q, flag: '', known: f.known })}
         actions={!competitor && (!!data?.known_total || f.known) && (
           <Button size="sm" variant={f.known ? 'primary' : 'secondary'} aria-pressed={!!f.known} onClick={() => set('known')(f.known ? '' : '1')} title={KNOWN_HINT}>

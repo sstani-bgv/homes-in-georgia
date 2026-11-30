@@ -28,11 +28,19 @@ run() {  # run <name> <command...>; the stamp is set before the run, so a failin
   if due "data/last_$n" $((every - 5)); then touch "data/last_$n"; ran=1; "$@" || echo "$n failed, keeping its old raw file"
   else echo "$n: ran < $every min ago, skipping"; fi
 }
-run ss "$PY" fetch_ss.py
-run myhome "$PY" fetch_myhome.py
-# livo.ge = the myhome base without Cloudflare (dedupe merges the same flat), korter.ge = owner listings with a pin
-[ "${SKIP_LIVO:-0}" = 1 ]   || run livo "$PY" fetch_livo.py
-[ "${SKIP_KORTER:-0}" = 1 ] || run korter "$PY" fetch_korter.py
+# The sites show newest-first pages: the frequent pass (EVERY_<site>) reads the first 4 pages, the deep pass (EVERY_<site>_deep,
+# default 120 min: ~30 pages of owners + 10 of agencies, ss.ge ~20 + 10 through Apify) reaches further back. Both feed one rolling
+# raw file (seen.py); a listing is `gone` only after GONE_DAYS unseen (db.sync). A due deep pass replaces the frequent one.
+for n in ss myhome livo korter; do eval ": \${EVERY_${n}_deep:=120}"; done
+site() {  # site <name> <fetcher...>
+  local n=$1 every; shift; every=$(eval echo "\$EVERY_${n}_deep")
+  if due "data/last_${n}_deep" $((every - 5)); then touch "data/last_$n"; run "${n}_deep" "$@" --deep; else run "$n" "$@"; fi
+}
+site ss "$PY" fetch_ss.py
+site myhome "$PY" fetch_myhome.py
+# livo.ge = the myhome base without Cloudflare (dedupe merges the same flat), korter.ge = listings with a pin
+[ "${SKIP_LIVO:-0}" = 1 ]   || site livo "$PY" fetch_livo.py
+[ "${SKIP_KORTER:-0}" = 1 ] || site korter "$PY" fetch_korter.py
 if [ "${TG_FETCH:-session}" = web ]; then     # server: public channels via t.me/s, no user session
   run telegram "$PY" fetch_channel_web.py
 elif [ -x "$TG" ]; then

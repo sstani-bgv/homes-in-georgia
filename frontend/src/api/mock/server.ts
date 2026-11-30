@@ -215,6 +215,8 @@ on('GET', '/listings/new', (_m, _b, q) => {
     bedrooms: l.bedrooms, area: l.area, floor: null, reasons: ['тот же дом'] }));
   const hints: Record<string, string[]> = { L1000: ['published', 'archived'], L1003: ['review'], L1001: ['archived'], L1004: ['archived', 'archived'] };
   ls = ls.map((l) => (hints[l.id] ? { ...l, similar: sim(l, hints[l.id]) } : l));
+  const seller = q.get('seller') || 'owner';
+  if (!q.get('competitor') && seller !== 'all') ls = ls.filter((l) => (l.seller_type || 'owner') === seller);
   const flag = q.get('flag');
   const live = (l: Listing) => (l.similar || []).some((x) => x.status !== 'archived');
   if (flag === 'ours' || flag === 'not_ours') ls = ls.filter((l) => (l.id === 'R1') === (flag === 'ours'));  // R1: a flat we have

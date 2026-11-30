@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 
 import psycopg
 
+import seen
+
 ROOT = Path(__file__).resolve().parent.parent  # the repo: .env lives there
 for _p in (str(ROOT / "backend"), str(ROOT)):  # the bot uses the backend's services and notify (app.*)
     if _p not in sys.path:
@@ -375,10 +377,13 @@ FIELDS = ("source", "owner_id", "price_usd", "area", "floor", "bedrooms", "addre
 COMPETITOR = "источник-конкурент"
 
 
+SITES = ("ss.ge", "myhome.ge", "livo.ge", "korter.ge")  # fetched in rolling windows: `gone` = unseen for GONE_DAYS (seen.py)
+
+
 def classify(it, moderate_all):
     """Listing from ingest -> (auto status, reason)."""
     src = it["source"]
-    if src == "agency":
+    if src == "agency" or it.get("seller_type") == "agency":  # a site's own «agency» label is not a suspicion: it is shown as a label
         return "published", None
     reasons = it.get("agent_reasons") or []
     hard = [r for r in reasons if r.startswith(CONCLUSIVE)]
@@ -418,7 +423,9 @@ def mark_known_agent(it, known):
 
 
 def sync(listings_path="listings.json", dropped_path="raw/dropped_agents.json", full=True, path=None):
-    """Import a fresh ingest. full=True: listings absent from it are marked gone (guarded against a broken ingest)."""
+    """Import a fresh ingest. full=True marks `gone`: a site listing (SITES) unseen for GONE_DAYS (the fetchers only see the
+    newest pages, so absence from one pass means nothing; a site with no fresh ad in the last day is left alone: its fetch
+    is broken); any other listing absent from the ingest (guarded against a broken ingest)."""
     items = json.loads(Path(listings_path).read_text())
     if os.path.exists(dropped_path):
         items += json.loads(Path(dropped_path).read_text())
@@ -439,9 +446,10 @@ def sync(listings_path="listings.json", dropped_path="raw/dropped_agents.json", 
                 status, reason = "rejected", COMPETITOR
             latlng = it.get("latlng") or (None, None)
             vals = {k: it.get(k) for k in FIELDS}
+            vals.update(seller_type=it.get("seller_type") or "owner", last_seen=it.get("seen") or t)
             vals.update({k: json.dumps(it.get(k) or ({} if k == "details" else []), ensure_ascii=False) for k in JSON_COLS},
                         status=status, status_reason=reason, lat=latlng[0], lng=latlng[1],
-                        agent_suspect=int(bool(it.get("agent_suspect"))), last_seen=t, updated_at=t)
+                        agent_suspect=int(bool(it.get("agent_suspect"))), updated_at=t)
             if old:
                 c.execute(f"UPDATE listings SET {', '.join(f'{k} = :{k}' for k in vals)} WHERE id = :id", {**vals, "id": it["id"]})
             else:
@@ -452,13 +460,18 @@ def sync(listings_path="listings.json", dropped_path="raw/dropped_agents.json", 
         if full:
             # the agency channel is no longer parsed (2026-11-09): its ads are the frozen source of the base objects
             # «copy»: an ad found for an object by backend services/myhome_copies.py, not the parser's: not marked gone
-            live = c.execute("SELECT id FROM listings WHERE status NOT IN ('gone', 'copy') AND source NOT IN ('agency', 'object')").fetchall()
-            missing = [r["id"] for r in live if r["id"] not in ids]
+            live = c.execute("SELECT id, source, last_seen FROM listings WHERE status NOT IN ('gone', 'copy') AND source NOT IN ('agency', 'object')").fetchall()
+            day_ago, cutoff = seen.stamp(1), seen.stamp(seen.GONE_DAYS)
+            fetched = {it["source"] for it in items if (it.get("seen") or t) >= day_ago}
+            site = [r for r in live if r["source"] in SITES]
+            rest = [r for r in live if r["source"] not in SITES]
+            missing = [r["id"] for r in site if r["last_seen"] < cutoff and r["source"] in fetched]
+            lost = [r["id"] for r in rest if r["id"] not in ids]
             if len(ids) < 0.5 * len(live):  # half the base vanished: the ingest is broken, not the market
                 print(f"sync: fresh ingest has {len(ids)} vs {len(live)} live, not marking gone (use a good ingest)")
-            else:
-                c.executemany("UPDATE listings SET status = 'gone', updated_at = ? WHERE id = ?", [(t, i) for i in missing])
-                counts["gone"] = len(missing)
+                lost, missing = [], []
+            c.executemany("UPDATE listings SET status = 'gone', updated_at = ? WHERE id = ?", [(t, i) for i in missing + lost])
+            counts["gone"] = len(missing) + len(lost)
     match_new(new)
     return counts
 

@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS listings (
   price_usd INTEGER, area REAL, floor INTEGER, bedrooms INTEGER, address TEXT, district TEXT, lat REAL, lng REAL, geo_precision TEXT,
   photos TEXT NOT NULL DEFAULT '[]', description_ru TEXT, description_en TEXT, district_en TEXT,
   pets TEXT, renovation TEXT, style TEXT, light TEXT, furniture TEXT, features TEXT NOT NULL DEFAULT '[]', impression INTEGER, looks TEXT,
-  agent_reasons TEXT NOT NULL DEFAULT '[]', agent_suspect INTEGER NOT NULL DEFAULT 0, details TEXT NOT NULL DEFAULT '{}', text TEXT,
+  agent_reasons TEXT NOT NULL DEFAULT '[]', agent_suspect INTEGER NOT NULL DEFAULT 0, seller_type TEXT NOT NULL DEFAULT 'owner', details TEXT NOT NULL DEFAULT '{}', text TEXT,
   first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS clients (

@@ -32,11 +32,18 @@ def _details(path):
 SS_DETAILS, MH_DETAILS, KR_DETAILS = {}, {}, {}  # raw/{ss,myhome,korter}_details.json (fetchers), loaded in main()
 
 
+def _site(i, seller=None):
+    """seller_type (owner | agency: the fetcher's `_seller`, a korter detail page's own seller type wins) and `seen`, when a
+    fetch pass last saw the ad (fetchers' rolling raw files, bot/seen.py): db.sync takes last_seen from it."""
+    kind = {"owner": "owner", "agent": "agency", "agency": "agency", "developer": "agency"}.get(seller) or i.get("_seller") or "owner"
+    return {"seller_type": kind, "seen": i.get("_seen")}
+
+
 def from_ss(i):
     a = i["address"] or {}
     parsed, point = facts.ss_facts(i, SS_DETAILS.get(str(i["applicationId"])))
     return {
-        "id": f"ss{i['applicationId']}", "source": "ss.ge", "owner_id": i.get("userId"),
+        "id": f"ss{i['applicationId']}", "source": "ss.ge", "owner_id": i.get("userId"), **_site(i),
         "urls": [f"https://home.ss.ge/ka/udzravi-qoneba/{i['detailUrl']}"],
         "price_usd": (i.get("price") or {}).get("priceUsd"), "area": i.get("totalArea"),
         "floor": _int(i.get("floorNumber")), "bedrooms": i.get("numberOfBedrooms"),
@@ -51,7 +58,7 @@ def from_ss(i):
 def from_myhome(i):
     parsed, point = facts.mh_facts(i, MH_DETAILS.get(str(i["id"])))
     return {
-        "id": f"mh{i['id']}", "source": "myhome.ge", "owner_id": i.get("user_id"),
+        "id": f"mh{i['id']}", "source": "myhome.ge", "owner_id": i.get("user_id"), **_site(i),
         "urls": [f"https://www.myhome.ge/en/pr/{i['id']}/{i.get('dynamic_slug') or ''}"],
         "price_usd": (i.get("price") or {}).get("2", {}).get("price_total"), "area": i.get("area"),
         "floor": _int(i.get("floor")), "bedrooms": _int(i.get("bedroom")),
@@ -95,6 +102,7 @@ def from_korter(i):
     district = i.get("subLocalityNominative")
     return {
         "id": f"kr{i['objectId']}", "source": "korter.ge", "owner_id": f"kr:{i.get('userId')}",
+        **_site(i, det.get("seller_type")),
         "urls": [BASE_KORTER + i["link"]], "price_usd": price, "area": i.get("area"),
         "floor": _int((i.get("floorNumbers") or [None])[0]), "bedrooms": bedrooms,
         "address": ", ".join(filter(None, [district, i.get("address")])),
@@ -283,6 +291,9 @@ def _int(v):
 def same_flat(a, b):
     # one flat reposted across sites: same floor and bedrooms, area within 3 m2, price within 10%
     if None in (a["floor"], b["floor"], a["area"], b["area"], a["price_usd"], b["price_usd"]):
+        return False
+    # thousands of ads: the same params alone match unrelated flats, two exact pins far apart say it is another flat
+    if a.get("point") and b.get("point") and km(a["point"][0], b["point"][0]) > 0.7:
         return False
     return (a["floor"] == b["floor"] and a["bedrooms"] == b["bedrooms"] and abs(a["area"] - b["area"]) <= 3
             and abs(a["price_usd"] - b["price_usd"]) <= 0.1 * max(a["price_usd"], b["price_usd"]))
@@ -604,6 +615,22 @@ def apply_profile(it, p):
 
 # ---------- main ----------
 
+SITES = ("ss.ge", "myhome.ge", "livo.ge", "korter.ge")
+INDEX_MAX_NEW = int(os.environ.get("INDEX_MAX_NEW", 150))
+
+
+def cap_new(items):
+    """A deep fetch pass can bring thousands of ads at once, and each new one costs photo downloads, geocoding (1 req/s) and
+    Codex indexing. Only INDEX_MAX_NEW site ads that are not indexed yet go through a cycle (items come owners first,
+    newest first); the rest are still in the raw files and follow in the next cycles."""
+    cache = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
+    new = [i["id"] for i in items if i["source"] in SITES and i["id"] not in cache and i.get("photo_urls")]
+    if len(new) > INDEX_MAX_NEW:
+        print(f"new site ads: {len(new)}, taking {INDEX_MAX_NEW} this cycle")
+    skip = set(new[INDEX_MAX_NEW:])
+    return [i for i in items if i["id"] not in skip]
+
+
 def main():
     os.makedirs(IMG, exist_ok=True)
     SS_DETAILS.update(_details("raw/ss_details.json"))
@@ -619,7 +646,10 @@ def main():
     rivals = competitor_sources()
     for it in items:
         it["competitor"] = it["source"] in rivals
-    items.sort(key=lambda i: i["competitor"])  # stable: our sources keep their order, competitors' go last (dedupe)
+    # stable: our sources keep their order, competitors' go last (dedupe); owners before agencies, so an owner's ad is the
+    # one dedupe keeps and a new-ads cap spends its budget on owners first
+    items.sort(key=lambda i: (i["competitor"], i.get("seller_type") == "agency"))
+    items = cap_new(items)
     counts = Counter(i["source"] for i in items)
     with ThreadPoolExecutor(16) as ex:
         list(ex.map(download_photos, items))
@@ -628,7 +658,7 @@ def main():
         it["hashes"] = [dhash(p) for p in it["photos"]]
     # before dedupe: the same flat on two sites is not "the same text twice"; a competitor reposting an owner's photos
     # doesn't make the owner an agent
-    agent_signals([i for i in items if not i["competitor"]])
+    agent_signals([i for i in items if not i["competitor"] and i.get("seller_type") != "agency"])
     for it in items:
         it.setdefault("agent_reasons", [])
     items = dedupe(items)
@@ -655,7 +685,8 @@ def main():
         p = profiles.get(it["id"])
         if not p:
             continue
-        if p["agent_suspect"] and it["source"] != "agency" and not it["source"].startswith(("tg:", "ig:")) and not it["competitor"]:
+        if p["agent_suspect"] and it["source"] != "agency" and not it["source"].startswith(("tg:", "ig:")) and not it["competitor"] \
+                and it.get("seller_type") != "agency":  # the site itself says «agency»: a label (listings.seller_type), not a suspicion
             it["agent_reasons"].append("ИИ: " + p["agent_reason"])
         apply_profile(it, p)
         it.pop("photo_urls", None)
