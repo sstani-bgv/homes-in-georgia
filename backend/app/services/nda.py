@@ -14,6 +14,7 @@ import base64
 import difflib
 import hashlib
 import html as H
+import io
 import json
 import logging
 import re
@@ -22,6 +23,7 @@ import struct
 import threading
 
 import httpx
+from PIL import Image
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -191,8 +193,10 @@ def doc_hash(page: str) -> str:
 def company_signature() -> dict | None:
     raw = storage.read(COMPANY_SIG_KEY)
     try:
-        return json.loads(raw) if raw else None
-    except ValueError:
+        d = json.loads(raw) if raw else None
+        _png(d and d.get("signature"))  # a blank / one-colour image (David's was a 40x20 black block, 11-30) is no signature
+        return d
+    except (ValueError, DomainError):
         return None
 
 
@@ -663,6 +667,13 @@ def _png(sig) -> bytes:
         raise DomainError("bad_signature", "Подпись не получена, распишитесь ещё раз")
     if not raw.startswith(b"\x89PNG\r\n\x1a\n") or raw[12:16] != b"IHDR" or min(struct.unpack(">II", raw[16:24])) < 12:
         raise DomainError("bad_signature", "Подпись не получена, распишитесь ещё раз")
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            blank = all(lo == hi for lo, hi in im.convert("RGBA").getextrema())  # one colour all over: nothing drawn
+    except Exception:  # noqa: BLE001 — a truncated / corrupt PNG
+        blank = True
+    if blank:
+        raise DomainError("bad_signature", "Подпись пустая, распишитесь ещё раз")
     return raw
 
 

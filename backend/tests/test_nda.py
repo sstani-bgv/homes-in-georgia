@@ -3,11 +3,13 @@ Telegram (Login Widget HMAC; only the named @username), signs, the signed PDF is
 import base64
 import hashlib
 import hmac
+import json
 import struct
 import time
 import zlib
 
 import pytest
+from app import storage
 
 from app.models import AgentNda, Job
 from app.services import contracts as C, nda as N
@@ -16,8 +18,10 @@ from tests.conftest import auth, make_user
 PDF = b"%PDF-1.4 nda"
 
 
-def _png(w=40, h=20) -> str:
-    raw = b"".join(b"\x00" + b"\x00\x00\x00\xff" * w for _ in range(h))
+def _png(w=40, h=20, ink=True) -> str:
+    """Transparent PNG like the signature pad's; `ink` draws a diagonal stroke (a blank one is no signature)."""
+    px = lambda x, y: b"\x1a\x1f\x2b\xff" if ink and abs(x * h - y * w) < w else b"\x00\x00\x00\x00"  # noqa: E731
+    raw = b"".join(b"\x00" + b"".join(px(x, y) for x in range(w)) for y in range(h))
     chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)  # noqa: E731
     png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + \
         chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
@@ -423,3 +427,13 @@ def test_new_nda_latest_edition_sent_keeps_own(db, client):
     s = client.get(f"/api/ndas/{sent['id']}", headers=auth(boss)).json()
     assert s["edition"] == N.EDITION and "GE00TB0000000000000001" in s["html"] and "Пункт новой редакции" not in s["html"]
     assert f"Редакция {N.EDITION}" in s["html"]
+
+
+def test_blank_signature_is_rejected(db, client):
+    """David's stored «signature» was an opaque black 40x20 block (rendered as a black rectangle in the protocol, 11-30)."""
+    boss = make_user(db, "superadmin", tg_id=111)
+    assert client.put("/api/ndas/company-signature", json={"signature": _png(ink=False)}, headers=auth(boss)).status_code == 400
+    assert client.put("/api/ndas/company-signature", json={"signature": SIG}, headers=auth(boss)).status_code == 200
+    assert N.company_signature() is not None
+    storage.put(N.COMPANY_SIG_KEY, json.dumps({"signature": _png(ink=False)}).encode())  # a bad one already stored
+    assert N.company_signature() is None
