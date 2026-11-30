@@ -336,8 +336,8 @@ def test_team_avatars_from_telegram(db, monkeypatch, tmp_path):
         assert im.size == (256, 256)
 
 
-def test_rich_post_video_is_the_first_slide(monkeypatch):
-    """Irakli 11-30: the video was the 10th slide, nobody swiped to it — send_rich puts it first."""
+def test_rich_post_video_is_the_last_slide(monkeypatch):
+    """Irakli 11-30: the video must be the last slide (not first), always present."""
     import importlib.util
     from app.telegram import notify as patched
     spec = importlib.util.spec_from_file_location("notify_real", patched.__file__)  # the autouse `sent` fixture stubs notify.*
@@ -350,8 +350,8 @@ def test_rich_post_video_is_the_first_slide(monkeypatch):
     class P:
         post_rich = staticmethod(lambda ids: "|".join(ids))
 
-    r = notify.send_rich("1", None, P(), [("photo", "a.jpg"), ("photo", "b.jpg"), ("video", "v.mp4")])
+    r = notify.send_rich("1", None, P(), [("video", "v.mp4"), ("photo", "a.jpg"), ("photo", "b.jpg")])
     rich = sent["rich_message"]
-    assert rich["html"] == "tg://video?id=m0|tg://photo?id=m1|tg://photo?id=m2"
-    assert [m["media"]["type"] for m in rich["media"]] == ["video", "photo", "photo"]
-    assert sent["files"] == {"f0": "v.mp4", "f1": "a.jpg", "f2": "b.jpg"}
+    assert rich["html"] == "tg://photo?id=m0|tg://photo?id=m1|tg://video?id=m2"
+    assert [m["media"]["type"] for m in rich["media"]] == ["photo", "photo", "video"]
+    assert sent["files"] == {"f0": "a.jpg", "f1": "b.jpg", "f2": "v.mp4"}

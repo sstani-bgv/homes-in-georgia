@@ -1409,10 +1409,10 @@ def send_group(chat, thread, media, caption=None):
 
 def send_rich(chat, thread, prop, media):
     """The post as one rich message (sendRichMessage): the files go as its media, the slideshow links them by id.
-    The video goes first: last in the slideshow (after the collage + 8 photos) nobody swipes to it (Irakli 11-30:
-    «тут вообще нет видео»; Telegram does take <video> in a slideshow, the posts 558304/558317 had it as slide 10).
+    The video is the LAST slide (Irakli 11-30: «видео первым не надо, последним, но оно обязательно должно быть»);
+    with_collage/_album cut the photos, never the video, so it always fits the 10 items.
     -> the message or None (the caller falls back to the album)."""
-    media = sorted(media, key=lambda x: x[0] != "video")  # stable: photos keep their order
+    media = sorted(media, key=lambda x: x[0] == "video")  # stable: photos keep their order
     ids = [f"tg://{'video' if k == 'video' else 'photo'}?id=m{n}" for n, (k, _) in enumerate(media)]
     rich = {"html": prop.post_rich(ids), "media": [{"id": f"m{n}", "media": {"type": k if k == "video" else "photo", "media": f"attach://f{n}",
                                                                   **_meta(k, p)}}
