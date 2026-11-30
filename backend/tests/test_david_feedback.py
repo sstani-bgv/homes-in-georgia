@@ -209,7 +209,7 @@ def test_rich_post_has_slideshow_params_tags_map_and_buttons(db):
     h = properties.post_rich(db, p, ["tg://photo?id=m0", "tg://video?id=m1"])
     assert '<tg-slideshow><img src="tg://photo?id=m0"/><video src="tg://video?id=m1"/></tg-slideshow>' in h
     # Irakli 11-24 (his sample): title, the marks, 🏢 building · m² · floor; ✅ / 💰 lines; one collapsed block; ID at the end
-    assert "<h2>$1 500 · 3 bedrooms · Vake</h2><p><b>❗️ Discount</b></p><p>🏢 140 m² · floor 4/9</p>" in h
+    assert "<h2>$1 500 · 3 bedrooms · Vake</h2><p><b>❗️ Discount · 🎥 Video in the gallery</b></p><p>🏢 140 m² · floor 4/9</p>" in h
     assert "✅ AC heating<br>💰 Deposit $1500 · from 1 month" in h and "<p>✅ WiFi · Smart TV</p>" in h  # the rest: in the block
     assert "<td>AC heating</td>" in h and "<td>1 month, 12 months</td>" in h
     assert "<details><summary>Parameters, amenities and tags</summary>" in h and "<summary>Tags</summary>" not in h
@@ -334,3 +334,24 @@ def test_team_avatars_from_telegram(db, monkeypatch, tmp_path):
     assert avatars.save_from_url(b, "https://t.me/i/userpic/320/b.jpg") and b.photo_url == f"/api/media/avatars/u{b.id}.jpg"
     with Image.open(io.BytesIO(saved[f"avatars/u{a.id}.jpg"])) as im:
         assert im.size == (256, 256)
+
+
+def test_rich_post_video_is_the_first_slide(monkeypatch):
+    """Irakli 11-30: the video was the 10th slide, nobody swiped to it — send_rich puts it first."""
+    import importlib.util
+    from app.telegram import notify as patched
+    spec = importlib.util.spec_from_file_location("notify_real", patched.__file__)  # the autouse `sent` fixture stubs notify.*
+    notify = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(notify)
+    sent = {}
+    monkeypatch.setattr(notify.tg, "call", lambda method, **kw: sent.update(kw) or {"message_id": 1})
+    monkeypatch.setattr(notify, "_meta", lambda k, p: {})
+
+    class P:
+        post_rich = staticmethod(lambda ids: "|".join(ids))
+
+    r = notify.send_rich("1", None, P(), [("photo", "a.jpg"), ("photo", "b.jpg"), ("video", "v.mp4")])
+    rich = sent["rich_message"]
+    assert rich["html"] == "tg://video?id=m0|tg://photo?id=m1|tg://photo?id=m2"
+    assert [m["media"]["type"] for m in rich["media"]] == ["video", "photo", "photo"]
+    assert sent["files"] == {"f0": "v.mp4", "f1": "a.jpg", "f2": "b.jpg"}

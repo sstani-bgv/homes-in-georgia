@@ -2332,6 +2332,8 @@ def post_rich(db: Session, p: Property, media: list[str]) -> str:
     if media:
         out.append("<tg-slideshow>" + "".join(f'<video src="{m}"/>' if "video" in m else f'<img src="{m}"/>' for m in media)
                    + "</tg-slideshow>")
+    if any("video" in m for m in media):  # the video is the first slide (notify.send_rich); say so (Irakli 11-30)
+        marks.append("🎥 Video in the gallery")
     out.append(f"<h2>{h(head)}</h2>" + (f"<p><b>{h(' · '.join(marks))}</b></p>" if marks else "")
                + (f"<p>🏢 {h(sub)}</p>" if sub else ""))
     if hl := headline(p):  # David 11-25: no long description in the post — only the short line typed at the object
