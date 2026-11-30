@@ -38,9 +38,18 @@ def main(deep=False):
     with httpx.Client(headers={"User-Agent": UA}, timeout=30, follow_redirects=True) as c:
         for owner_type, extra, n in seen.tnet_passes(deep):
             for page in range(1, n + 1):
-                r = c.get(URL.format(owner_type, page) + extra)
-                r.raise_for_status()
-                got = [i for i in statements(r.text) if i["deal_type_id"] == 2]
+                got = None
+                for attempt in range(3):  # a transient error is retried, then the band is skipped: one bad page must not drop the pass
+                    try:
+                        r = c.get(URL.format(owner_type, page) + extra)
+                        r.raise_for_status()
+                        got = [i for i in statements(r.text) if i["deal_type_id"] == 2]
+                        break
+                    except Exception as e:  # noqa: BLE001
+                        print(owner_type, extra, "page", page, "failed:", repr(e)[:100])
+                        time.sleep(10 * (attempt + 1))
+                if got is None:
+                    break
                 batch = [i for i in got if i["id"] not in ids]
                 for i in batch:  # the site's own mark wins (TNET user_type, as on myhome); else the query's
                     ut = (i.get("user_type") or {}).get("type") or ("physical" if owner_type == "physical" else "agent")

@@ -49,10 +49,19 @@ def main(details_only=False, deep=False):
     items, ids = [], set()
     for owner_type, extra, n in seen.tnet_passes(deep):
         for page in range(1, n + 1):
-            html = requests.get(URL.format(owner_type, page) + extra, impersonate="chrome", timeout=30).text
-            qs = next_data(html)["props"]["pageProps"]["dehydratedState"]["queries"]
-            # past the last page (the site stops at 5) the page has no list query at all
-            got = next((q["state"]["data"]["data"]["data"] for q in qs if q["queryKey"][:2] == ["statements", "list"]), [])
+            got = None
+            for attempt in range(3):  # a page without __NEXT_DATA__ (Cloudflare, a rate limit) is retried, then the band is skipped
+                try:
+                    html = requests.get(URL.format(owner_type, page) + extra, impersonate="chrome", timeout=30).text
+                    qs = next_data(html)["props"]["pageProps"]["dehydratedState"]["queries"]
+                    # past the last page (the site stops at 5) the page has no list query at all
+                    got = next((q["state"]["data"]["data"]["data"] for q in qs if q["queryKey"][:2] == ["statements", "list"]), [])
+                    break
+                except Exception as e:  # noqa: BLE001
+                    print(owner_type, extra, "page", page, "failed:", repr(e)[:100])
+                    time.sleep(10 * (attempt + 1))
+            if got is None:
+                break
             batch = [i for i in got if i["id"] not in ids]
             for i in batch:  # the site's own mark wins: physical = owner, agent / broker = agency
                 i["_seller"] = "owner" if i["user_type"]["type"] == "physical" else "agency"
