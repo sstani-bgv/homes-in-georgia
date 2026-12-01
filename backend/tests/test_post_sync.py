@@ -1,12 +1,23 @@
 """Сверка с каналом (services/post_sync.py): an object whose channel post is gone leaves the site; a live post, an odd
 answer and a mass «gone» (t.me down) change nothing. No network: a fake httpx transport."""
+from datetime import timedelta
+
 import httpx
+import pytest
 from sqlalchemy import select
 
+from app.config import settings
 from app.models import Event, Job, Property, PropertyPublication
 from app.services import post_sync
+from app.services.common import now
 from tests.conftest import make_user
 from tests.test_similar import _object
+
+
+@pytest.fixture(autouse=True)
+def _no_grace(monkeypatch):
+    monkeypatch.setattr(settings, "POST_MISSING_GRACE_HOURS", 0)  # the grace tests below set their own
+
 
 LIVE = '<div class="tgme_widget_message"><div class="tgme_widget_message_text">x</div></div>'
 GONE = '<div class="tgme_widget_message_error">Post not found</div>'
@@ -98,7 +109,7 @@ def test_a_repost_in_flight_is_not_a_deleted_post(db, client, monkeypatch):
     holder.execute(select(Property).where(Property.id == pid).with_for_update())  # publish's row lock
     monkeypatch.setattr(post_sync, "alive", lambda channel, msgs: set())
     try:
-        assert post_sync.run(db, pause=0) == 1  # counted as «gone»...
+        assert post_sync.run(db, pause=0) == 0  # seen as «gone», but the row is locked...
     finally:
         holder.rollback()
         holder.close()
@@ -116,3 +127,41 @@ def test_a_newer_live_post_keeps_the_object(db, client, monkeypatch):
     post_sync.run(db, pause=0)
     db.expire_all()
     assert db.get(Property, pid).status == "published"
+
+
+def test_a_vanished_post_gets_a_grace_period(db, client, monkeypatch):
+    """Zurab moves posts by hand (delete + repost): the object is only marked, archived after 24 h without a new post."""
+    monkeypatch.setattr(settings, "POST_MISSING_GRACE_HOURS", 24)
+    pid, = _pubs(db, client, (701,))
+    monkeypatch.setattr(post_sync, "alive", lambda channel, msgs: set())
+    assert post_sync.run(db, pause=0) == 0
+    db.expire_all()
+    p = db.get(Property, pid)
+    assert p.status == "published" and p.post_missing_at is not None
+    assert db.query(Event).filter_by(entity="property", entity_id=str(pid), action="post_missing").count() == 1
+    assert not db.query(Job).filter(Job.kind == "prop_event", Job.ref == str(pid)).count()  # no «🗑» yet
+    p.post_missing_at = now() - timedelta(hours=23)
+    db.commit()
+    assert post_sync.run(db, pause=0) == 0
+    db.expire_all()
+    assert db.get(Property, pid).status == "published"
+    db.get(Property, pid).post_missing_at = now() - timedelta(hours=25)
+    db.commit()
+    assert post_sync.run(db, pause=0) == 1
+    db.expire_all()
+    p = db.get(Property, pid)
+    assert p.status == "archived" and p.post_missing_at is None
+
+
+def test_a_new_post_within_the_grace_clears_the_mark(db, client, monkeypatch):
+    monkeypatch.setattr(settings, "POST_MISSING_GRACE_HOURS", 24)
+    pid, = _pubs(db, client, (801,))
+    db.get(Property, pid).post_missing_at = now() - timedelta(hours=30)  # marked long ago...
+    db.commit()
+    db.get(Property, pid).post_url = "https://t.me/rent_tbilisi_ge/802"  # ...the import relinked the new post
+    db.commit()
+    monkeypatch.setattr(post_sync, "alive", lambda channel, msgs: {802})
+    assert post_sync.run(db, pause=0) == 0
+    db.expire_all()
+    p = db.get(Property, pid)
+    assert p.status == "published" and p.post_missing_at is None

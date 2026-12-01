@@ -5,13 +5,15 @@ an event on the object says why. No Telegram account needed."""
 import logging
 import re
 import time
+from datetime import timedelta
 
 import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models import Property, PropertyPublication
-from app.services.common import notify_later, now
+from app.services.common import log_event, notify_later, now
 
 log = logging.getLogger(__name__)
 POST = re.compile(r"t\.me/([A-Za-z]\w{3,})/(\d+)")
@@ -54,6 +56,7 @@ def run(db: Session, pause: float = 0.5, out=log.info) -> int:
                                              ~Property.site_hidden | (Property.source_type == "channel"))).all()
     posts = [(p, m) for p in rows if (m := POST.search(p.post_url or ""))]
     dead = []
+    alive_ids = set()
     by_channel: dict = {}
     for p, m in posts:
         by_channel.setdefault(m[1], []).append((p, int(m[2])))
@@ -68,9 +71,16 @@ def run(db: Session, pause: float = 0.5, out=log.info) -> int:
                     time.sleep(pause)
                 if gone_:
                     dead.append((p, p.post_url))
+                elif gone_ is False:
+                    alive_ids.add(p.id)
+    for p, _ in posts:  # the import linked a new post (or the old one is back): drop the mark
+        if p.id in alive_ids and p.post_missing_at:
+            p.post_missing_at = None
+            log_event(db, "property", p.id, "post_restored", None, label="сверка с каналом", post_url=p.post_url)
     if len(dead) > 10 and len(dead) > MAX_SHARE * len(posts):
         out(f"post sync: {len(dead)} of {len(posts)} posts look deleted, hiding nothing (t.me answers oddly?)")
         return 0
+    archived = []
     for p, url in dead:
         # the channel import (its own thread) may have moved the object to a newer post meanwhile; a repost in flight
         # (properties.publish holds the row until it commits the new post_url) -> the row is locked: skip it, the next
@@ -84,7 +94,18 @@ def run(db: Session, pause: float = 0.5, out=log.info) -> int:
                 PropertyPublication.status == "published", PropertyPublication.delete_error.is_(None),
                 PropertyPublication.id > select(func.max(PropertyPublication.id)).where(
                     PropertyPublication.property_id == p.id, PropertyPublication.url == url).scalar_subquery()).limit(1)):
+            if p.post_missing_at:
+                p.post_missing_at = None
             continue
+        # grace (Zurab moves posts by hand: deletes the old one, posts anew, the import relinks): mark first, archive
+        # only if no new post has come within POST_MISSING_GRACE_HOURS
+        if p.post_missing_at is None:
+            p.post_missing_at = now()
+            log_event(db, "property", p.id, "post_missing", None, label="сверка с каналом", post_url=url)
+        if now() - p.post_missing_at < timedelta(hours=settings.POST_MISSING_GRACE_HOURS):
+            continue
+        p.post_missing_at = None
+        archived.append(p)
         if p.source_type == "channel":
             p.archive_reason, p.archive_comment, p.archived_at = "not_actual", "пост удалён в канале", now()
             P._status(db, p, "archived", None, "archived", label="сверка с каналом", reason="not_actual",
@@ -100,10 +121,10 @@ def run(db: Session, pause: float = 0.5, out=log.info) -> int:
                 PropertyPublication.status == "published")):
             pub.status, pub.removed_at = "removed", now()
     db.commit()
-    if dead:
+    if archived:
         from app.services import catalog, site_feed
         site_feed.clear_cache()
         catalog.sync_all(db)
         db.commit()
-    out(f"post sync: {len(posts)} posts checked, {len(dead)} deleted: {[p.id for p, _ in dead]}")
-    return len(dead)
+    out(f"post sync: {len(posts)} posts checked, {len(dead)} gone, {len(archived)} archived: {[p.id for p in archived]}")
+    return len(archived)

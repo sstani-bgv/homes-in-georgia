@@ -75,6 +75,8 @@ def test_a_repost_moves_the_link_and_a_deleted_post_archives(db, monkeypatch):
     assert float(db.get(Property, pid).price) == 1400
 
     _fake(monkeypatch, [], there=set())  # the account says 610 is gone
+    from app.config import settings
+    monkeypatch.setattr(settings, "POST_MISSING_GRACE_HOURS", 0)  # no grace here: archive at once
     assert post_sync.run(db, pause=0) == 1
     db.expire_all()
     p = db.get(Property, pid)

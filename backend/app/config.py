@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     SLA_SLOTS_TO_CLIENT_MIN: int = 60
     CLIENT_PROMISE_MIN: int = 30
     CALL_RETRY_HOURS: float = 2
+    POST_MISSING_GRACE_HOURS: float = 24  # operators move a post by hand (delete + repost): archive only if no new post by then
     VIEWING_REMINDER_MIN: int = 60
     POST_VIEWING_SURVEY_MIN: int = 60
     T14_DAYS: int = 14

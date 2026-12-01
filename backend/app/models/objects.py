@@ -92,6 +92,7 @@ class Property(Base):
     archive_reason = Column(Text)  # ARCHIVE_REASONS
     archive_comment = Column(Text)
     archived_at = Column(DateTime(timezone=True))
+    post_missing_at = Column(DateTime(timezone=True))  # channel check saw the post gone; archived only after POST_MISSING_GRACE_HOURS (migration 0043)
     # «Удалить карточку» (admin / superadmin, David 11-30): soft delete; every ORM select drops these rows (see the
     # do_orm_execute listener below), raw SQL filters it by hand, imports look through include_deleted
     deleted_at = Column(DateTime(timezone=True))

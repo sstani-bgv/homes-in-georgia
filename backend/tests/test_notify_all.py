@@ -120,6 +120,8 @@ def test_post_deleted_in_the_channel(db, sent, monkeypatch):
     p = _prop(db, ag, post_url="https://t.me/rent_tbilisi_ge/55")
     monkeypatch.setattr(post_sync, "alive", lambda channel, msgs: set())
     monkeypatch.setattr("app.services.catalog.sync_all", lambda db: None)
+    from app.config import settings
+    monkeypatch.setattr(settings, "POST_MISSING_GRACE_HOURS", 0)  # no grace here: archive at once
     assert post_sync.run(db, pause=0) == 1
     assert heads(sent, "prop_event") == [("🗑 <b>Пост удалён в канале</b>", None, None, True, "Объект в архиве: Сдал сам.")]
 
