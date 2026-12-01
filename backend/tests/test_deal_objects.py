@@ -60,7 +60,7 @@ def test_picker_search_scoping_and_prefill(db, client):
     assert r.status_code == 200, r.text
     d = r.json()
     assert d["property_id"] == pid and d["address"] == "ул. Палиашвили 10" and d["owner_phone"] == E164
-    assert d["price"] == 850 and d["cadastral"] == "01.14.05.003.017" and d["metro"] == "Rustaveli"
+    assert d["price"] == 1 and d["listing_price"] == 850 and d["cadastral"] == "01.14.05.003.017" and d["metro"] == "Rustaveli"
     card = client.get(f"/api/deals/{d['id']}", headers=auth(zaza)).json()
     assert card["property"] == {"id": pid, "address": "ул. Палиашвили 10", "status": "owner_confirmed", "needs_check": False}
     assert client.get(f"/api/properties/{pid}", headers=auth(zaza)).json()["deals"][0]["id"] == d["id"]
@@ -121,3 +121,23 @@ def test_new_object_known_to_matcher_must_be_picked(db, client):
                                                             "owner_phone": PHONE, "rent_from": "2030-01-01"})
     assert r.status_code == 409 and r.json()["code"] == "owner_taken"
     assert db.query(Property).count() == n and db.query(Deal).count() == 0
+
+
+def test_deal_price_apart_from_listing_price(db, client):
+    """P0-3: the object is published at 1100, the deal is made at 1000: the deal keeps 1000, the commission is counted
+    from it, the ad's price is stored beside it (with the reason) and the object is not rewritten."""
+    from app.models import Event, Property
+    zaza = make_user(db, "agent", "Zaza Beridze", agent_tag="Zaza")
+    pid = _object(db, client, zaza)
+    db.get(Property, pid).price = 1100
+    db.commit()
+    r = client.post("/api/deals", headers=auth(zaza), json={"property_id": pid, "price": 1000, "price_reason": "скидка за срок", "rent_from": "2030-01-01"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert (d["price"], d["listing_price"], d["price_reason"]) == (1000, 1100, "скидка за срок")
+    assert d["commission_total"] == 500  # 50% of the actual price, not of 1100
+    db.expire_all()
+    assert float(db.get(Property, pid).price) == 1100
+    ev = db.query(Event).filter_by(entity="deal", entity_id=str(d["id"]), action="price_differs").one()
+    assert ev.data["listing_price"] == 1100 and ev.data["price"] == 1000 and ev.data["reason"] == "скидка за срок"
+    assert ev.actor_id == zaza.id and ev.at

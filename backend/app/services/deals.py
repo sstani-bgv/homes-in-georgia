@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 FIELDS = ("lead_id", "property_id", "agent_id", "recruit_id", "deal_type", "sub_type", "is_exclusive", "is_rerented",
           "price", "commission_pct", "commission_total", "platform_amount", "recruit_pct", "recruit_amount", "client_src",
           "agent_level", "cadastral", "ad_link", "address", "metro", "client_name", "client_phone", "client_tg",
-          "client_birth", "owner_name", "owner_phone", "owner_birth", "rent_from", "rent_to", "source")
+          "client_birth", "owner_name", "owner_phone", "owner_birth", "rent_from", "rent_to", "source", "price_reason")
 MONEY = ("price", "commission_pct", "commission_total", "platform_amount", "recruit_pct", "recruit_amount")
 DATES = ("client_birth", "owner_birth", "rent_from", "rent_to")
 
@@ -249,6 +249,7 @@ def create(db: Session, data: dict, actor: User | None, commit: bool = True, not
         blocked = properties.deal_block(db, p, actor)
         if blocked:
             raise DomainError("object_taken", blocked, 409)
+    listing_price = None
     if data.get("property_id"):
         p = db.get(Property, int(data["property_id"]))
         if p:  # stage 7: the object's data win over the form (read-only there; changed via the object's requests)
@@ -257,7 +258,11 @@ def create(db: Session, data: dict, actor: User | None, commit: bool = True, not
                 properties._set_owner_contact(db, p, data.get("owner_name"), data.get("owner_phone"), actor or agent)
             if not p.cadastral_code and (data.get("cadastral") or "").strip():
                 p.cadastral_code = data["cadastral"].strip()
+            form_price = data.get("price")
             data.update(properties.deal_fields(db, p, actor, data.get("deal_type") or "rent"))
+            listing_price = data.get("price")  # the object's price now; the deal's own (typed) one wins, the object stays as is
+            if form_price not in (None, ""):
+                data["price"] = form_price
     if actor is not None and not at_least(actor, "operator"):
         agent_inputs(data)
     level = int(data.get("agent_level") or users.effective_level(agent))
@@ -285,6 +290,8 @@ def create(db: Session, data: dict, actor: User | None, commit: bool = True, not
               "client_src_amount", "price"):
         setattr(deal, k, nums[k])
     deal.scenario, deal.distribution = sc, nums["distribution"]
+    deal.listing_price = listing_price
+    deal.price_reason = (str(data.get("price_reason") or "").strip() or None) if listing_price is not None and _d(listing_price) != _d(nums["price"]) else None
     deal.agent_level = level
     deal.agent_id = agent.id if agent else None
     if data.get("recruit") and not deal.recruit_id:
@@ -312,6 +319,8 @@ def create(db: Session, data: dict, actor: User | None, commit: bool = True, not
         for cid in db.scalars(select(Contract.id).where(Contract.lead_id == lead.id)):  # the 24 h for the deal: met
             jobs.cancel(db, "deal_due", cid)
     log_event(db, "deal", deal.id, "created", actor, price=nums["price"], commission=nums["commission_total"])
+    if listing_price is not None and _d(listing_price) != _d(nums["price"]):  # the deal's price differs from the ad's: kept, not rewritten
+        log_event(db, "deal", deal.id, "price_differs", actor, listing_price=listing_price, price=nums["price"], reason=deal.price_reason)
     if commit:
         db.commit()
         if t0_ev is not None:

@@ -11,6 +11,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { errText, useToast } from '../../components/toast';
 import { PropertyStatusBadge } from '../../components/domain';
 import { Badge, Button, Card, Field, Input, Seg, Select, Switch, Textarea } from '../../components/ui';
+import { useConfirm } from '../../components/ActionDialog';
 import { OwnerSuggest } from '../../components/OwnerSuggest';
 import { levelFor, money, phoneInput, todayStr } from '../../lib/format';
 import { AXES, AXIS_NOTE, PARTICIPATE, PEOPLE_HINT, defaultScenario, peopleRule, type Axis, type DistRow, type Scenario } from '../../lib/scenarios';
@@ -55,6 +56,7 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
   const { user, isStaff } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const agents = useQuery({ queryKey: ['users', 'agents'], queryFn: () => api.users.list({ role: FIELD_FILTER, active: true }), enabled: isStaff });
   const recruits = useQuery({ queryKey: ['users', 'recruits'], queryFn: () => api.users.list({ role: 'recruit', active: true }) });
   const lead = useQuery({ queryKey: ['lead', leadId], queryFn: () => api.leads.get(leadId!), enabled: !!leadId });
@@ -64,7 +66,7 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
 
   const [f, setF] = useState({
     agent_id: user?.id ?? 0, recruit_id: '' as string | number, deal_type: 'rent' as 'rent' | 'sale', sub_type: 'long',
-    is_exclusive: false, is_rerented: false, price: '' as string | number, commission_pct: 50, commission_total: '' as string | number,
+    is_exclusive: false, is_rerented: false, price: '' as string | number, price_reason: '', commission_pct: 50, commission_total: '' as string | number,
     agent_level: user?.level || levelFor(user?.exclusive_deals || 0), recruit_pct: 0, client_src: '',
     address: '', cadastral: '', ad_link: '', metro: '', client_name: '', client_phone: '', client_tg: '', owner_name: '', owner_phone: '', owner_id: 0, owner_typed: false,
     rent_from: todayStr(), rent_to: '',
@@ -87,14 +89,16 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
   const found = useQuery({ queryKey: ['deal-search', dq, leadId], queryFn: () => api.properties.dealSearch({ q: dq, lead_id: leadId }), enabled: !pid && !manual && !!dq });
   const picked = useQuery({ queryKey: ['deal-pick', pid, f.deal_type, leadId], queryFn: () => api.properties.dealSearch({ pid: pid!, deal_type: f.deal_type, lead_id: leadId }), enabled: !!pid });
   const obj = pid ? picked.data?.items[0] : undefined;
-  const ro = (k: string) => !!obj?.fields && k in obj.fields;
-  useEffect(() => { if (obj?.fields) setF((x) => ({ ...x, ...obj.fields })); }, [obj]);
+  const ro = (k: string) => k !== 'price' && !!obj?.fields && k in obj.fields;  // the deal's price is never locked: the actual one may differ from the ad's
+  const listingPrice = Number(obj?.fields?.price) || 0;
+  const priceDiffers = listingPrice > 0 && Number(f.price) > 0 && Number(f.price) !== listingPrice;
+  useEffect(() => { if (obj?.fields) setF((x) => ({ ...x, ...obj.fields, ...(touched.current.has('price') ? { price: x.price } : {}) })); }, [obj]);
   // from the object card the deal is the object's agent's (staff file it for them); once, the agent can be changed
   const agentSet = useRef(false);
   useEffect(() => { if (isStaff && obj?.agent_id && !agentSet.current) { agentSet.current = true; upd('agent_id', obj.agent_id); } }, [obj]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (id: number | null) => {
     if (obj?.fields) setF((x) => ({ ...x, ...Object.fromEntries(Object.keys(obj.fields!).map((k) => [k, k === 'is_exclusive' ? false : ''])) }));
-    setPid(id); setManual(false); setExists(null);
+    touched.current.delete('price'); setPid(id); setManual(false); setExists(null);
   };
   const objLink = (id: number) => (loc.pathname.startsWith('/m/') ? `/m/properties/${id}` : `/objects/${id}`);
 
@@ -149,7 +153,7 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
         agent_id: Number(f.agent_id), recruit_id: f.recruit_id ? Number(f.recruit_id) : null,
         deal_type: f.deal_type, sub_type: f.deal_type === 'rent' ? f.sub_type : null,
         is_exclusive: f.is_exclusive, is_rerented: f.is_rerented,
-        price: Number(f.price), commission_pct: Number(f.commission_pct),
+        price: Number(f.price), price_reason: priceDiffers ? str(f.price_reason) : null, commission_pct: Number(f.commission_pct),
         commission_total: f.commission_total === '' ? null : Number(f.commission_total),
         agent_level: Number(f.agent_level), recruit_pct: f.recruit_id && !sc ? Number(f.recruit_pct) : null,
         client_src: sc ? null : f.client_src || null, scenario: sc, split: splitOf(edit),
@@ -246,7 +250,8 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
               {f.deal_type === 'rent' && <Seg value={f.sub_type} onChange={setSub} options={[{ value: 'long', label: 'Долгосрок' }, { value: 'short', label: 'Краткосрок' }, { value: 'daily', label: 'Посуточно' }, { value: 'commercial', label: 'Коммерция' }]} />}
             </div>
             <div className="form-grid">
-              <Field label={f.deal_type === 'sale' ? 'Цена объекта, $' : 'Сумма сделки (цена аренды), $/мес'}><Input type="number" inputMode="decimal" value={f.price} onChange={(e) => upd('price', e.target.value)} disabled={ro('price')} required /></Field>
+              <Field label={f.deal_type === 'sale' ? 'Цена объекта, $' : 'Сумма сделки (цена аренды), $/мес'}><Input type="number" inputMode="decimal" value={f.price} onChange={(e) => upd('price', e.target.value)} required /></Field>
+              {priceDiffers && <Field label={`Причина (цена в объявлении ${money(listingPrice)}$), необязательно`}><Input value={f.price_reason} onChange={(e) => upd('price_reason', e.target.value)} placeholder="например, скидка за срок" /></Field>}
               {/* the commission is fixed for agents (backend deals.default_commission_pct ignores theirs): they see it in the top tiles only.
                   Staff change the % here or the $ right in the tiles above. */}
               {isStaff && <Field label="Комиссия, % от цены"><Input type="number" inputMode="decimal" value={f.commission_pct} onChange={(e) => { upd('commission_pct', e.target.value); upd('commission_total', ''); }} /></Field>}
@@ -364,7 +369,7 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
         </Card>
       </div>
       <div className="col gap-lg deal-side">
-        <Button size="lg" variant="ok" block disabled={!valid || calcBusy} loading={save.isPending} onClick={() => save.mutate()}><CheckCircle2 size={18} />Отправить на подтверждение</Button>
+        <Button size="lg" variant="ok" block disabled={!valid || calcBusy} loading={save.isPending} onClick={async () => { if (priceDiffers && !(await confirm('Цена сделки отличается от текущей цены объявления. Продолжить?'))) return; save.mutate(); }}><CheckCircle2 size={18} />Отправить на подтверждение</Button>
         {missing.length > 0 && <div className="alert alert-warn" style={{ fontSize: 13 }}>Чтобы отправить, заполните: {missing.join(', ')}</div>}
         <div className="muted" style={{ fontSize: 12 }}>После подтверждения оператором заявка станет «Сдано», бот поставит День 14 и напоминания о конце договора за 30, 7 и 1 день.</div>
       </div>

@@ -19,7 +19,9 @@ class Deal(Base):
     sub_type = Column(Text)
     is_exclusive = Column(Boolean, nullable=False, server_default=text("false"))
     is_rerented = Column(Boolean, nullable=False, server_default=text("false"))
-    price = Column(Numeric(14, 2))
+    price = Column(Numeric(14, 2))  # the final (actual) deal price; the commission is counted from it
+    listing_price = Column(Numeric(14, 2))  # the object's price at the moment of the deal
+    price_reason = Column(Text)  # why the deal price differs from listing_price (optional)
     commission_pct = Column(Numeric(6, 2))
     commission_total = Column(Numeric(14, 2))
     platform_amount = Column(Numeric(14, 2))
