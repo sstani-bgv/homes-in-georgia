@@ -437,14 +437,21 @@ export function ContractWizard({ compact }: { compact?: boolean }) {
   }, [known.data, ownerPid]);  // eslint-disable-line react-hooks/exhaustive-deps
   const drafts = useDrafts();
   const doc = useMemo(() => (drafts && type && lang ? buildContract(drafts, type, lang, d, edits) : null), [drafts, type, lang, d, edits]);
-  function changeClause(op: ClauseOp) {
+  function changeClause(op: ClauseOp, noTr = false) {
     if (!doc || !clause) return;
     if ('text' in op && op.text === clauseText(doc.body, clause.k)) { setClause(null); return; }  // unchanged: the fields stay live
     touched.current = true;
     const { key } = doc, k = clause.k;
+    // P0-2 (David 12-01): fixing a translated version (it is marked «автоперевод») is a correction: the source stays as
+    // it is; «Сохранить без автоперевода» saves one version only; a hand-edited pair asks before being overwritten
+    const fixesTranslation = autoPaths(edits, key).includes(k);
+    const pair = pairClause(doc, k);
+    const pairManual = !!pair && `${key}:${pair}` in edits && !autoPaths(edits, key).includes(pair);
+    const skip = noTr || (fixesTranslation && 'text' in op) ||
+      (pairManual && 'text' in op && !window.confirm(t('Вторая версия исправлена вручную. Перезаписать её автопереводом?')));
     setEdits((e) => markAuto(editClause(e, key, k, op), key, [k], false));  // a manual edit: no longer «автоперевод»
     setClause(null);
-    void mirrorClause(doc, k, op);
+    if (!skip) void mirrorClause(doc, k, op);
   }
   /** David 11-23: the agent writes Russian; the other column of a bilingual contract follows by autotranslation (and an
    *  English column gets English). The edit above is already kept; a failed translation only warns. */
@@ -802,11 +809,12 @@ export function ContractWizard({ compact }: { compact?: boolean }) {
           <div className="contract-paper-wrap"><ContractDocument doc={doc} onClause={(k) => setClause({ k, text: clauseText(doc.body, k) ?? '' })} /></div>
           <Modal open={!!clause} onClose={() => setClause(null)} title={clause?.add ? t('Новый пункт') : t('Пункт договора')}>
             {clause && <div className="col gap-sm no-print">
-              <span className="faint" style={{ fontSize: 12 }}>{CX_LANGS[clauseLang(doc, clause.k)].title.split(' + ').pop()} · {t('**текст** между звёздочками печатается жирным')}{autoPaths(edits, doc.key).includes(clause.k) && <> · <b>{t('автоперевод')}</b></>}</span>
+              <span className="faint" style={{ fontSize: 12 }}>{CX_LANGS[clauseLang(doc, clause.k)].title.split(' + ').pop()} · {t('**текст** между звёздочками печатается жирным')}{autoPaths(edits, doc.key).includes(clause.k) ? <> · <b>{t('автоперевод')}</b></> : `${doc.key}:${clause.k}` in edits && <> · <b>{t('исправлено вручную')}</b></>}</span>
               {/^\d+\.[01]\./.test(clause.k) && <span className="faint" style={{ fontSize: 12 }}>{t('Можно писать по-русски: второй столбец переведётся автоматически')}</span>}
               <Textarea rows={8} value={clause.text} autoFocus onChange={(e) => setClause({ ...clause, text: e.target.value })} />
               <div className="row row-wrap gap-sm">
                 <Button onClick={() => changeClause(clause.add ? { add: clause.text } : { text: clause.text })}><Save size={16} />{t('Сохранить')}</Button>
+                {!clause.add && /^\d+\.[01]\./.test(clause.k) && <Button variant="secondary" onClick={() => changeClause({ text: clause.text }, true)}>{t('Сохранить без автоперевода')}</Button>}
                 {!clause.add && <>
                   <Button variant="secondary" onClick={() => setClause({ ...clause, text: '', add: true })}><Plus size={16} />{t('Добавить пункт после')}</Button>
                   <Button variant="ghost" onClick={() => changeClause({ del: true })}>{t('Удалить пункт')}</Button>
