@@ -201,7 +201,7 @@ def test_ical_import_export_and_conflicts(client, db, boss):
     assert "DTSTART;VALUE=DATE:20261201" in r.text and "DTSTART;VALUE=DATE:20261220" in r.text and "20261203" not in r.text
     # Airbnb's feed: only our Booking stay
     t = client.get(f"/api/public/daily-rent/ical/{air['export_token']}.ics").text
-    assert "DTSTART;VALUE=DATE:20261203" in t and "20261201" not in t
+    assert "DTSTART;VALUE=DATE:20261203" in t and "20261201" not in t.replace("DTSTAMP:20261201", "")  # DTSTAMP is today
     assert client.get("/api/public/daily-rent/ical/" + "0" * 48 + ".ics").status_code == 404
     # the event vanished from Airbnb → its block is cancelled
     C.sync_channel(db, air["id"], fetcher=lambda url: FEED.split("BEGIN:VEVENT")[0] + "END:VCALENDAR\r\n")
