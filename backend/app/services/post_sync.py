@@ -7,7 +7,7 @@ import re
 import time
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Property, PropertyPublication
@@ -82,7 +82,8 @@ def run(db: Session, pause: float = 0.5, out=log.info) -> int:
         if db.scalar(select(PropertyPublication.id).where(  # a newer live post of ours: the old one was replaced
                 PropertyPublication.property_id == p.id, PropertyPublication.channel == "tg",
                 PropertyPublication.status == "published", PropertyPublication.delete_error.is_(None),
-                PropertyPublication.url != url).limit(1)):
+                PropertyPublication.id > select(func.max(PropertyPublication.id)).where(
+                    PropertyPublication.property_id == p.id, PropertyPublication.url == url).scalar_subquery()).limit(1)):
             continue
         if p.source_type == "channel":
             p.archive_reason, p.archive_comment, p.archived_at = "not_actual", "пост удалён в канале", now()

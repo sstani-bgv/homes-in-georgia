@@ -108,7 +108,9 @@ def test_a_repost_in_flight_is_not_a_deleted_post(db, client, monkeypatch):
 
 def test_a_newer_live_post_keeps_the_object(db, client, monkeypatch):
     pid, = _pubs(db, client, (601,))
-    db.add(PropertyPublication(property_id=pid, channel="tg", status="published", url="https://t.me/rent_tbilisi_ge/602"))
+    for n in (601, 602):  # the dead post, then a newer one of ours
+        db.add(PropertyPublication(property_id=pid, channel="tg", status="published", url=f"https://t.me/rent_tbilisi_ge/{n}"))
+        db.flush()
     db.commit()
     monkeypatch.setattr(post_sync, "alive", lambda channel, msgs: {602})
     post_sync.run(db, pause=0)
