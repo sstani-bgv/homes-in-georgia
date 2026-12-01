@@ -72,8 +72,17 @@ def run(db: Session, pause: float = 0.5, out=log.info) -> int:
         out(f"post sync: {len(dead)} of {len(posts)} posts look deleted, hiding nothing (t.me answers oddly?)")
         return 0
     for p, url in dead:
-        db.refresh(p)  # the channel import (its own thread) may have moved the object to a newer post meanwhile
-        if p.status != "published" or p.post_url != url:
+        # the channel import (its own thread) may have moved the object to a newer post meanwhile; a repost in flight
+        # (properties.publish holds the row until it commits the new post_url) -> the row is locked: skip it, the next
+        # pass looks again. The «gone» post is then most likely the one our repost has just deleted.
+        locked = db.scalar(select(Property).where(Property.id == p.id).with_for_update(skip_locked=True)
+                           .execution_options(populate_existing=True))
+        if locked is None or p.status != "published" or p.post_url != url:
+            continue
+        if db.scalar(select(PropertyPublication.id).where(  # a newer live post of ours: the old one was replaced
+                PropertyPublication.property_id == p.id, PropertyPublication.channel == "tg",
+                PropertyPublication.status == "published", PropertyPublication.delete_error.is_(None),
+                PropertyPublication.url != url).limit(1)):
             continue
         if p.source_type == "channel":
             p.archive_reason, p.archive_comment, p.archived_at = "not_actual", "пост удалён в канале", now()

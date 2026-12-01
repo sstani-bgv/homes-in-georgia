@@ -1,8 +1,9 @@
 """Сверка с каналом (services/post_sync.py): an object whose channel post is gone leaves the site; a live post, an odd
 answer and a mass «gone» (t.me down) change nothing. No network: a fake httpx transport."""
 import httpx
+from sqlalchemy import select
 
-from app.models import Event, Job, Property
+from app.models import Event, Job, Property, PropertyPublication
 from app.services import post_sync
 from tests.conftest import make_user
 from tests.test_similar import _object
@@ -86,3 +87,30 @@ def test_a_repost_during_the_check_keeps_the_object(db, client, monkeypatch):
     db.expire_all()
     p = db.get(Property, pid)
     assert (p.status, p.post_url) == ("published", "https://t.me/rent_tbilisi_ge/402")
+
+
+def test_a_repost_in_flight_is_not_a_deleted_post(db, client, monkeypatch):
+    """Давид 12-01: our repost deletes the old post, the new post_url is not committed yet (publish holds the row):
+    the check sees the old post gone under the old link and must not archive the object."""
+    pid, = _pubs(db, client, (501,))
+    from app.db import SessionLocal
+    holder = SessionLocal()
+    holder.execute(select(Property).where(Property.id == pid).with_for_update())  # publish's row lock
+    monkeypatch.setattr(post_sync, "alive", lambda channel, msgs: set())
+    try:
+        assert post_sync.run(db, pause=0) == 1  # counted as «gone»...
+    finally:
+        holder.rollback()
+        holder.close()
+    db.expire_all()
+    assert db.get(Property, pid).status == "published"  # ...but left alone
+
+
+def test_a_newer_live_post_keeps_the_object(db, client, monkeypatch):
+    pid, = _pubs(db, client, (601,))
+    db.add(PropertyPublication(property_id=pid, channel="tg", status="published", url="https://t.me/rent_tbilisi_ge/602"))
+    db.commit()
+    monkeypatch.setattr(post_sync, "alive", lambda channel, msgs: {602})
+    post_sync.run(db, pause=0)
+    db.expire_all()
+    assert db.get(Property, pid).status == "published"

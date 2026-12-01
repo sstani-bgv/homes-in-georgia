@@ -2713,7 +2713,9 @@ def publish(db: Session, pid: int, actor: User, text: str | None = None, media_i
                             **({"rich": True} if len(ref) > 5 and ref[5] else {})}
         if actor is not None and not p.agent_id:  # by hand: warn the operator, the card shows it (Irakli: «агент не указан»)
             pub.messages = {**(pub.messages or {}), "note": "У объекта нет агента — в посте нет его тега. Назначьте агента и перевыложите пост"}
-        if ref:  # a repost: the old post leaves the channel (Stanislav 11-16)
+        if ref:  # a repost: the new post_url is saved first, then the old post leaves the channel (Stanislav 11-16);
+            db.commit()  # so the channel check never meets a deleted post under a post_url that is still the old one
+            db.refresh(p, with_for_update=True)
             unpost(db, p, actor, keep=pub.id, action="tg_reposted")
         if actor is not None:  # a repost by hand: the pending automatic one is not needed
             jobs.cancel(db, "tg_repost", p.id)
