@@ -474,6 +474,7 @@ html:has(.action-dialog[open]) { overflow: hidden; }
 .alert { padding: 12px 14px; border-radius: 12px; font-weight: 600; display: flex; gap: 10px; align-items: flex-start; }
 .alert-ok { background: var(--ok-soft); color: var(--ok); }
 .alert-warn { background: var(--accent-soft); color: var(--accent); }
+.alert-danger { background: #fde8e8; color: #b42318; }
 .alert-info { background: var(--brand-soft); color: var(--brand); }
 .list-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .list-row:last-child { border-bottom: 0; }

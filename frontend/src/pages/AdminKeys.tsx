@@ -4,7 +4,7 @@
 import { useConfirm } from '../components/ActionDialog';
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, EyeOff, Pencil, Plus, Trash2, Zap } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, Pencil, Plus, Trash2, Zap } from 'lucide-react';
 import { api } from '../api';
 import { itemsOf } from '../api/client';
 import type { ApifyAccount, IntegrationKey, KeyCheck, LlmSum } from '../api/types';
@@ -62,6 +62,10 @@ function KeyRow({ k, onEdit, onDelete, deleting }: { k: IntegrationKey; onEdit: 
 }
 
 const dm = (d?: string | null) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : '—');
+
+function TopUp({ href }: { href: string }) {
+  return <a className="btn btn-secondary btn-sm" href={href} target="_blank" rel="noreferrer"><ExternalLink size={15} />{t('Пополнить')}</a>;
+}
 
 function ApifyRow({ a }: { a: ApifyAccount }) {
   if (a.error) return <div className="list-row"><div className="grow" style={mono}>{a.masked || `…${a.tail}`}</div>
@@ -142,7 +146,8 @@ export function KeysPage() {
   const bal = ai?.balance;
   return (
     <div className="col gap">
-      <Card label={ai?.provider || t('Нейросеть')} title={t('Нейросеть')}>
+      <Card label={ai?.provider || t('Нейросеть')} title={t('Нейросеть')}
+        actions={ai?.provider === 'OpenRouter' ? <TopUp href="https://openrouter.ai/settings/credits" /> : undefined}>
         {sp.error ? <ErrorBox error={sp.error} /> : sp.isLoading ? <Loading /> : ai && <>
           {ai.mode === 'codex' && <div className="alert alert-warn" style={{ marginBottom: 12 }}>{t('Сейчас ИИ идёт через подписку Codex: токены не считаются')}</div>}
           <div style={tiles}>
@@ -152,6 +157,7 @@ export function KeysPage() {
             <Tile label={t('7 дней')} value={usd(ai.week.usd)} sub={sumSub(ai.week)} />
             <Tile label={t('Месяц')} value={usd(ai.month.usd)} sub={sumSub(ai.month)} />
           </div>
+          {bal && bal.balance_usd != null && bal.balance_usd <= 0 && <div className="alert alert-danger mt">{t('Баланс закончился: нейросеть может не отвечать. Пополните баланс.')}</div>}
           {bal?.error && <div className="alert alert-warn mt">{bal.error === 'invalid_key' ? t('Ключ не подходит: баланс не прочитать') : t('{p} не отвечает', { p: ai.provider })}</div>}
           {models.length > 0 && <div className="table-wrap mt"><table className="table table-tight" style={{ fontSize: 13 }}>
             <thead><tr><th>{t('Модель')}</th><th style={{ textAlign: 'right' }}>{t('Сегодня')}</th><th style={{ textAlign: 'right' }}>{t('7 дней')}</th><th style={{ textAlign: 'right' }}>{t('Месяц')}</th></tr></thead>
@@ -177,7 +183,7 @@ export function KeysPage() {
         <div className="mt">{rows(by(AI_KEYS))}</div>
       </Card>
 
-      <Card label={t('Парсеры Facebook, Threads, ss.ge')} title="Apify">
+      <Card label={t('Парсеры Facebook, Threads, ss.ge')} title="Apify" actions={<TopUp href="https://console.apify.com/billing" />}>
         {sp.error ? <ErrorBox error={sp.error} /> : sp.isLoading ? <Loading /> : s && <>
           <div style={tiles}>
             <Tile label={t('Сегодня')} value={usd(s.apify.today_usd)} />

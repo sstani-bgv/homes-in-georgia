@@ -2372,6 +2372,10 @@ def post_rich(db: Session, p: Property, media: list[str]) -> str:
                + (f"<p>🏢 {h(sub)}</p>" if sub else ""))
     if hl := headline(p):  # David 11-25: no long description in the post — only the short line typed at the object
         out.append(f"<p>⭐️ {h(hl)}</p>")
+    # a short typed description shows too (Irakli 12-01: «Коммуналка включена» appeared nowhere); an old-base agency post
+    # (long, has the «⭐️ …⭐️» line) stays out, as David 11-25 wanted
+    if (d := prose(p.description)) and len(d) <= 300 and not OLD_HEADLINE.search(p.description or ""):
+        out.append(f"<p>{h(d)}</p>")
     url = maps_url(db, p) if p.address else None
     short = short_address(p.address, p.district)
     where = [f'📍 <a href="{h(url)}">{h(short)}</a>' if url and short else (short and f"📍 {h(short)}"),
