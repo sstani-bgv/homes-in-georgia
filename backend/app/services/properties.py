@@ -748,7 +748,7 @@ def apply_update(db: Session, p: Property, data: dict, actor: User) -> None:
     was_exclusive, was_rent_to, was_post = p.is_exclusive, p.rent_to, _post_key(p)
     _apply(p, data)
     if p.status == "published" and _post_key(p) != was_post and has_post(db, p):
-        schedule_repost(db, p, REPOST_DEBOUNCE)
+        jobs.schedule(db, "tg_post_sync", p.id, now())  # P0-4: the post follows at once (edited in place), the site too
     if p.rent_to != was_rent_to:
         schedule_lease_reminders(db, p)
     _set_owner_contact(db, p, data.get("owner_name"), data.get("owner_phone"), actor, bool(data.get("owner_separate")),
@@ -801,7 +801,57 @@ def repost_limit(db: Session, user: User) -> int:
     return max(1, n // REPOST_PER)
 
 
-REPOST_DEBOUNCE = timedelta(minutes=5)  # David 11-27: 4 saves in 10 min gave 4 posts; an edit's repost waits, each save restarts it
+def sync_post(db: Session, p: Property, actor: User | None = None) -> dict:
+    """P0-4 (David): the object's fields changed (a price, «Скидка») -> the site and the channel post show them now. The
+    site: cache cleared + catalog resynced. Telegram: the existing post is EDITED in place (never a second one); a rich
+    post (Bot API can't edit it) or one without message ids is reposted (new first, old deleted). The result per channel
+    is kept in the post's messages["sync"] for the card ({ok, at, mode, error, site}); «Повторить» calls this again.
+    Commits. -> that dict ({} when the object has no live post)."""
+    from app.services import catalog, site_feed
+    site_feed.clear_cache()
+    catalog.sync(db, p)
+    pub = db.scalar(select(PropertyPublication).where(
+        PropertyPublication.property_id == p.id, PropertyPublication.channel == "tg",
+        PropertyPublication.status == "published").order_by(PropertyPublication.id.desc()).limit(1))
+    if pub is None:
+        db.commit()
+        return {}
+    m, ref = pub.messages or {}, _post_ref(pub)
+    mid = pub.message_id or (str(ref[1][0]) if ref else None)
+    text = post_text(db, p)
+    sig = hashlib.md5(text.encode()).hexdigest()
+    st = {"mode": "edit", "ok": False, "error": None, "sig": sig}
+    try:
+        if m.get("rich") or not (ref and mid and not ref[2]):
+            st["mode"] = "repost"
+            publish(db, p.id, None, tg=True, site=not p.site_hidden)
+            st["ok"] = True
+        else:
+            p.post_text = text  # transient, read by notify.edit_post
+            same = (m.get("sync") or {}).get("ok") and (m.get("sync") or {}).get("sig") == sig  # «not modified» is no error
+            st["ok"] = bool(_notify("edit_post", p, ref[0], mid)) or bool(same)
+            st["error"] = None if st["ok"] else "Telegram не принял правку поста"
+    except DomainError as e:
+        db.rollback()
+        p = _prop(db, p.id)
+        st["error"] = str(e)[:300]
+    pub = db.scalar(select(PropertyPublication).where(
+        PropertyPublication.property_id == p.id, PropertyPublication.channel == "tg",
+        PropertyPublication.status == "published").order_by(PropertyPublication.id.desc()).limit(1)) or pub
+    st["at"], st["site"] = now().isoformat(), not p.site_hidden
+    pub.messages = {**(pub.messages or {}), "sync": st}
+    log_event(db, "property", p.id, "post_synced" if st["ok"] else "post_sync_failed", actor, mode=st["mode"], error=st["error"])
+    db.commit()
+    return st
+
+
+def post_sync(db: Session, pid: int, actor: User) -> Property:
+    """«Повторить» on the card: the same sync again, by hand (no bump, no daily limit). Staff and the object's agent."""
+    p = _prop(db, pid, lock=True)
+    _require_owner(p, actor)
+    _require_status(p, "published")
+    sync_post(db, p, actor)
+    return p
 
 
 def schedule_repost(db: Session, p: Property, delay: timedelta = timedelta(0)) -> None:
@@ -2659,7 +2709,8 @@ def publish(db: Session, pid: int, actor: User, text: str | None = None, media_i
     if tg:
         pub = record_publication(db, p, channel, p.post_url if ref else None, p.post_message_id if ref else None)
         if ref and len(ref) > 3:
-            pub.messages = {"chat": str(ref[2]), "ids": ref[3], **({"warning": ref[4]} if len(ref) > 4 and ref[4] else {})}
+            pub.messages = {"chat": str(ref[2]), "ids": ref[3], **({"warning": ref[4]} if len(ref) > 4 and ref[4] else {}),
+                            **({"rich": True} if len(ref) > 5 and ref[5] else {})}
         if actor is not None and not p.agent_id:  # by hand: warn the operator, the card shows it (Irakli: «агент не указан»)
             pub.messages = {**(pub.messages or {}), "note": "У объекта нет агента — в посте нет его тега. Назначьте агента и перевыложите пост"}
         if ref:  # a repost: the old post leaves the channel (Stanislav 11-16)
@@ -3268,7 +3319,9 @@ def card(db: Session, p: Property, user: User) -> dict:
                           "rent_from": iso(dl.rent_from), "rent_to": iso(dl.rent_to), "created_at": iso(dl.created_at)})
     return {"publications": [{"id": x.id, "channel": x.channel, "status": x.status, "url": x.url, "message_id": x.message_id,
                               "published_at": iso(x.published_at), "removed_at": iso(x.removed_at), "delete_error": x.delete_error,
-                              "warning": (x.messages or {}).get("warning"), "note": (x.messages or {}).get("note")} for x in pubs],
+                              "warning": (x.messages or {}).get("warning"), "note": (x.messages or {}).get("note"),
+                              "sync": {k: v for k, v in ((x.messages or {}).get("sync") or {}).items() if k != "sig"} or None,
+                              "sync_pending": x.status == "published" and bool(jobs.pending(db, "tg_post_sync", p.id))} for x in pubs],
             "listings": ads, "deals": deals}
 
 

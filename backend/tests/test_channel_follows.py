@@ -8,6 +8,7 @@ from app import worker
 from app.services.common import now
 from app.models import Job, Property, PropertyPublication
 from app.services import properties
+from app.telegram import notify
 from tests.conftest import auth, make_user
 from tests.test_tg_unpost import _actions, _posts
 from tests.test_publish_card import _submitted
@@ -37,27 +38,62 @@ def test_update_post_reposts_without_a_second_post(db, client, monkeypatch):
     assert r.status_code == 200 and _live(db, pid) == ["120"] and calls == [("@rent_tbilisi_ge", [109, 110, 111], False)]
 
 
-def test_discount_and_edit_of_a_post_field_repost_by_themselves(db, client, monkeypatch):
+def _edits(monkeypatch, ok=True):
+    """notify.edit_post records (chat, message id, caption) and answers `ok`."""
+    calls = []
+    monkeypatch.setattr(notify, "edit_post", lambda prop, chat, mid: calls.append((chat, mid, prop.post_text)) or ok)
+    return calls
+
+
+def test_discount_edits_the_post_in_place_and_records_the_status(db, client, monkeypatch):
+    """P0-4: «Скидка» -> the same post is edited (no new one, no repost), the site is refreshed, the card shows the status."""
     calls, _, nino, pid = _published(db, client, monkeypatch)
+    edits = _edits(monkeypatch)
     p = db.get(Property, pid)
     r = client.patch(f"/api/properties/{pid}", json={"price": float(p.price) - 100, "post_fields": {**(p.post_fields or {}), "discount": True}},
                      headers=auth(nino))
     assert r.status_code == 200
-    job = db.query(Job).filter_by(kind="tg_repost", ref=str(pid), done_at=None).one()
-    assert abs(job.due_at - now() - properties.REPOST_DEBOUNCE) < timedelta(seconds=30)
-    # a second save within the 5 minutes: still one job, the timer starts over
-    first_due = job.due_at
-    client.patch(f"/api/properties/{pid}", json={"description": "Новое описание"}, headers=auth(nino))
-    job = db.query(Job).filter_by(kind="tg_repost", ref=str(pid), done_at=None).one()
-    assert job.due_at >= first_due
-    worker.tick()
-    assert "tg_reposted" not in _actions(db, pid)  # not yet: waits for the series of edits to end
-    _repost_due_now(db)
-    worker.tick()
-    assert _live(db, pid) == ["120"] and "tg_reposted" in _actions(db, pid)
-    # a field the post doesn't show: no repost
-    client.patch(f"/api/properties/{pid}", json={"cadastral_code": "01.10.13.001.001"}, headers=auth(nino))
+    assert db.query(Job).filter_by(kind="tg_post_sync", ref=str(pid), done_at=None).count() == 1
     assert db.query(Job).filter_by(kind="tg_repost", ref=str(pid), done_at=None).count() == 0
+    client.patch(f"/api/properties/{pid}", json={"floor": 7}, headers=auth(nino))  # two saves, one job
+    assert db.query(Job).filter_by(kind="tg_post_sync", ref=str(pid), done_at=None).count() == 1
+    worker.tick()
+    assert _live(db, pid) == ["110"] and calls == [] and "tg_reposted" not in _actions(db, pid)  # the same post, not reposted
+    assert len(edits) == 1 and edits[0][1] == "110" and "#Discount" in edits[0][2]
+    sync = client.get(f"/api/properties/{pid}", headers=auth(nino)).json()["publications"][0]["sync"]
+    assert sync["ok"] and sync["mode"] == "edit" and sync["site"] and "sig" not in sync
+    assert "post_synced" in _actions(db, pid)
+    # a field the post doesn't show: nothing to sync
+    client.patch(f"/api/properties/{pid}", json={"cadastral_code": "01.10.13.001.001"}, headers=auth(nino))
+    assert db.query(Job).filter_by(kind="tg_post_sync", ref=str(pid), done_at=None).count() == 0
+
+
+def test_failed_edit_shows_an_error_and_retry_fixes_it(db, client, monkeypatch):
+    _, _, nino, pid = _published(db, client, monkeypatch)
+    _edits(monkeypatch, ok=False)
+    client.patch(f"/api/properties/{pid}", json={"floor": 3}, headers=auth(nino))
+    worker.tick()
+    pub = client.get(f"/api/properties/{pid}", headers=auth(nino)).json()["publications"][0]
+    assert pub["sync"]["ok"] is False and pub["sync"]["error"] and not pub["sync_pending"]
+    assert "post_sync_failed" in _actions(db, pid) and _live(db, pid) == ["110"]
+    edits = _edits(monkeypatch)
+    r = client.post(f"/api/properties/{pid}/post-sync", headers=auth(nino))
+    assert r.status_code == 200 and len(edits) == 1
+    assert client.get(f"/api/properties/{pid}", headers=auth(nino)).json()["publications"][0]["sync"]["ok"] is True
+    assert _live(db, pid) == ["110"]  # still the one post
+
+
+def test_rich_post_is_reposted_not_duplicated(db, client, monkeypatch):
+    """A rich message can't be edited: the sync reposts it (new out, old deleted) — never two posts."""
+    calls, _, nino, pid = _published(db, client, monkeypatch)
+    pub = db.query(PropertyPublication).filter_by(property_id=pid, status="published").one()
+    pub.messages = {**pub.messages, "rich": True}
+    db.commit()
+    edits = _edits(monkeypatch)
+    client.patch(f"/api/properties/{pid}", json={"floor": 3}, headers=auth(nino))
+    worker.tick()
+    assert _live(db, pid) == ["120"] and edits == [] and "tg_reposted" in _actions(db, pid)
+    assert client.get(f"/api/properties/{pid}", headers=auth(nino)).json()["publications"][0]["sync"]["mode"] == "repost"
 
 
 def test_discount_lowers_a_one_month_deposit_too(db, client, monkeypatch):
@@ -77,13 +113,13 @@ def test_discount_lowers_a_one_month_deposit_too(db, client, monkeypatch):
     db.expire_all()
     assert db.get(Property, pid).post_fields["deposit"] == 500
 
-def test_two_edits_make_one_repost(db, client, monkeypatch):
+def test_two_edits_make_one_sync(db, client, monkeypatch):
     calls, _, nino, pid = _published(db, client, monkeypatch)
+    edits = _edits(monkeypatch)
     client.patch(f"/api/properties/{pid}", json={"floor": 3}, headers=auth(nino))
     client.patch(f"/api/properties/{pid}", json={"floor": 4}, headers=auth(nino))
-    _repost_due_now(db)
     worker.tick()
-    assert _live(db, pid) == ["120"]
+    assert _live(db, pid) == ["110"] and len(edits) == 1
 
 
 def test_unpublish_by_the_agent_and_publish_again(db, client, monkeypatch):

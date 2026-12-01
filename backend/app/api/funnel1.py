@@ -677,6 +677,12 @@ def properties_publish(pid: int, body: PublishIn | None = None, db: Session = De
         progress.done(f"publish:{pid}")
 
 
+@router.post("/properties/{pid}/post-sync")
+def properties_post_sync(pid: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(current_user)):
+    """«Повторить»: the channel post and the site follow the card again (properties.post_sync)."""
+    return P.out(db, P.post_sync(db, pid, user), user, full=True)
+
+
 @router.get("/properties/{pid}/publish/progress")
 def properties_publish_progress(pid: int, user: User = Depends(current_user)):
     """What the publish of this object is doing now ({step, n, of, chat}; {} when none runs): the card polls it."""

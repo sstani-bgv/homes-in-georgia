@@ -1449,7 +1449,7 @@ def publish_post(prop):
         if media and originals_topic:
             progress.step(pk, "originals", chat=chat)
             sent += send_group(chat, originals_topic, [("document", p) for _, p, _ in media]) or []
-        m = None
+        m, rich = None, False
         # once: a squeezed video is reused by the album fallback; videos as prepared at upload (tg_video)
         videos = [(p, key) for k, p, key in media if k == "video"]
         prepared = {}
@@ -1464,7 +1464,7 @@ def publish_post(prop):
         if conf("RICH_POSTS").strip() in ("1", "true") and callable(getattr(prop, "post_rich", None)):
             m = send_rich(chat, album_topic, prop, ready)
         if m:
-            pass  # the rich post went out
+            rich = True  # the rich post went out (it can't be edited in place: properties.sync_post reposts it)
         elif media:
             res = send_group(chat, album_topic, ready, caption)
             if not res:  # 2026-11-28 #15720: «Message was not sent» sank the whole publish; one bad file must not
@@ -1497,7 +1497,7 @@ def publish_post(prop):
                                             o["name"] and f"👤 {e(o['name'])}", rows and "📞 " + e(phones_text(rows, "\n📞 ")),
                                             url and f'🔗 <a href="{e(url)}">Ссылка на объявление</a>') if x),
                             thread_id=owner_topic))
-    return m["message_id"], url, chat, [x["message_id"] for x in sent if x], warning
+    return m["message_id"], url, chat, [x["message_id"] for x in sent if x], warning, rich
 
 
 @safe
@@ -1547,6 +1547,14 @@ def rented_post(pid, text, chat=None):
         res = send_group(chat, topic, _bot_media([photo], tmp), text) if photo else [tg.send(chat, text, thread_id=topic)]
     m = res[0] if res else None
     return (m["message_id"], post_link(m, chat)) if m else None
+
+
+@safe
+def edit_post(prop, chat, message_id):
+    """P0-4: the post's text changed (a price, «Скидка»): edited in place, no new post. The album's first message carries
+    the caption (editMessageCaption), a text post is editMessageText. -> True when Telegram took it."""
+    caption = post_html(g(prop, "post_text") or g(prop, "description") or prop_title(prop), g(prop, "id"))
+    return bool(tg.edit_caption(chat, int(message_id), caption) or tg.edit(chat, int(message_id), caption))
 
 
 @safe

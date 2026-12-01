@@ -975,6 +975,8 @@ const PUB_STATUS: Record<string, [string, 'ok' | 'grey' | 'warn']> = { published
 
 /** «Где опубликован»: our posts per channel. Only the TG channel exists for now; site / IG / FB rows come later. */
 function Publications({ p }: { p: Property }) {
+  const { toast, set } = useProp(p.id);
+  const retry = useMutation({ mutationFn: () => api.properties.postSync(p.id), onSuccess: (r) => { set(r); toast(t('Публикация обновлена')); }, onError: (e) => toast(errText(e), true) });
   const pubs = (p.publications || []).filter((x) => x.channel === 'tg');
   return (
     <Card label={t('Каналы')} title={t('Где опубликован')}>
@@ -986,6 +988,13 @@ function Publications({ p }: { p: Property }) {
             {x.note && <div className="alert alert-warn" style={{ fontSize: 12, marginTop: 4 }}>⚠️ {t(x.note)}</div>}
             {x.warning && <div className="alert alert-warn" style={{ fontSize: 12, marginTop: 4 }}>⚠️ {x.warning}. {t('Добавьте бота админом с правами публикации и удаления.')}</div>}
             {x.delete_error && <div className="alert alert-warn" style={{ fontSize: 12, marginTop: 4 }}>⚠️ {t('Не удалось удалить пост в канале — удалите его вручную')}</div>}
+            {/* P0-4: how the last edit (price, «Скидка») reached each channel */}
+            {x.status === 'published' && x.sync_pending && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>⏳ {t('Обновляем пост и сайт…')}</div>}
+            {x.status === 'published' && !x.sync_pending && x.sync && <div style={{ fontSize: 12, marginTop: 4 }}>
+              <div>{x.sync.ok ? '✅' : '❌'} Telegram: {x.sync.ok ? t(x.sync.mode === 'edit' ? 'пост обновлён' : 'пост перевыложен') : t('ошибка')} · {fmtDateTime(x.sync.at)}</div>
+              {x.sync.ok && <div>{x.sync.site ? '✅' : '—'} {t('Сайт')}: {x.sync.site ? t('обновлён') : t('скрыт')}</div>}
+              {!x.sync.ok && <div className="alert alert-warn" style={{ marginTop: 4 }}>{x.sync.error} <Button variant="secondary" size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>{t('Повторить')}</Button></div>}
+            </div>}
           </div>
           <Badge tone={PUB_STATUS[x.status]?.[1] || 'grey'}>{PUB_STATUS[x.status]?.[0] || x.status}</Badge>
           {x.url && <a className="btn btn-secondary btn-sm" href={x.url} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t('Пост')}</a>}
@@ -1468,7 +1477,7 @@ function Republish({ p, onEdit }: { p: Property; onEdit: () => void }) {
   );
 }
 
-/** «Скидка»: the new price and ❗️#Discount in the post; the post is reposted by itself 5 min after the last edit (backend apply_update → tg_repost). */
+/** «Скидка»: the new price and ❗️#Discount in the post; the post is edited in place right away (backend apply_update → tg_post_sync). */
 function DiscountModal({ p, open, onClose }: { p: Property; open: boolean; onClose: () => void }) {
   const { toast, set } = useProp(p.id);
   const [price, setPrice] = useState('');
@@ -1486,7 +1495,7 @@ function DiscountModal({ p, open, onClose }: { p: Property; open: boolean; onClo
         ...(!sale && oldDep != null && depValue !== '' ? { deposit: Number(depValue) } : {}) };
       return api.properties.update(p.id, { price: nextPrice, post_fields });
     },
-    onSuccess: (r) => { set(r); toast(r.change_request ? t('Новая цена ушла оператору на проверку') : r.post_url ? t('Цена снижена · пост с #Discount перевыложится через 5 минут') : t('Цена снижена · в посте будет #Discount')); onClose(); },
+    onSuccess: (r) => { set(r); toast(r.change_request ? t('Новая цена ушла оператору на проверку') : r.post_url ? t('Цена снижена · пост с #Discount обновляется, статус в «Где опубликован»') : t('Цена снижена · в посте будет #Discount')); onClose(); },
     onError: (e) => toast(errText(e), true),
   });
   const ok = Number(price) > 0 && Number(price) < Number(currentPrice || Infinity);
@@ -1792,7 +1801,7 @@ function EditModal({ p, open, onClose, repost }: { p: Property; open: boolean; o
   const found = where.data?.items || [];
   return (
     <Modal open={open} onClose={onClose} title={repost ? t('Редактировать пост') : t('Поля объекта')}>
-      {repost && <div className="alert alert-info" style={{ fontSize: 13, marginBottom: 12 }}>{toOperator ? t('Пост собирается из этих полей. Изменения уйдут оператору на проверку, после подтверждения пост в канале обновится сам.') : t('Пост собирается из этих полей. «Сохранить и обновить пост» сохранит изменения и выложит пост заново (старый удалится, сайт обновится).')}</div>}
+      {repost && <div className="alert alert-info" style={{ fontSize: 13, marginBottom: 12 }}>{toOperator ? t('Пост собирается из этих полей. Изменения уйдут оператору на проверку, после подтверждения пост в канале обновится сам.') : t('Пост собирается из этих полей. После сохранения пост и сайт обновятся сами; «Поднять пост наверх» — отдельное действие.')}</div>}
       <div className="form-grid">
         {(p.missing || []).length > 0 && <div className="alert alert-warn span2" style={{ fontSize: 13, display: 'block' }}>{t('Для отправки оператору не хватает:')} <b>{(p.missing || []).join(', ')}</b></div>}
         <Field label={t('Район')}><DistrictSelect value={v.district} onChange={(x) => upd('district', x)} /></Field>

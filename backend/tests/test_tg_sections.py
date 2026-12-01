@@ -47,8 +47,8 @@ def _post(kind):
 
 def test_kinds_route_to_their_channels(bot):
     bot.admins["@homesingeorgia"] = bot.admins["@sale_in_tbilisi"] = ADMIN
-    assert notify.publish_post(_post("rent"))[2:] == (MAIN, [5], None)
-    assert notify.publish_post(_post("cars"))[2:] == (MAIN, [5], None)  # an empty setting: the agency channel
+    assert notify.publish_post(_post("rent"))[2:5] == (MAIN, [5], None)
+    assert notify.publish_post(_post("cars"))[2:5] == (MAIN, [5], None)  # an empty setting: the agency channel
     for kind, chat in (("sale", "sale_in_tbilisi"), ("commercial", "homesingeorgia")):
         ref = notify.publish_post(_post(kind))
         assert ref[1] == f"https://t.me/{chat}/5" and ref[2] == f"@{chat}" and ref[4] is None

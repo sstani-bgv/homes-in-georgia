@@ -283,6 +283,18 @@ def tg_repost(db: Session, job: Job):
     return "ok"
 
 
+@handler("tg_post_sync")
+def tg_post_sync(db: Session, job: Job):
+    """A published object's post fields changed (a price, «Скидка»): the post is edited in place and the site refreshed
+    (properties.sync_post); the result is on the object card, an error waits for «Повторить»."""
+    from app.services import properties
+    p = db.get(Property, _ref_id(job))
+    if p is None or p.status != "published":
+        return "noop"
+    st = properties.sync_post(db, p)
+    return "ok" if st.get("ok", True) else f"failed: {st.get('error')}"[:500]
+
+
 @handler("dup_purge")
 def dup_purge(db: Session, job: Job):
     """«Дубль»: the archived duplicate is deleted with its posts and files (properties.purge_duplicate)."""

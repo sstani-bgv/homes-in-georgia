@@ -4,6 +4,7 @@ without a limit."""
 from app import worker
 from app.models import ChangeRequest, Job, Property
 from app.services import change_requests
+from app.telegram import notify
 from tests.conftest import auth
 from tests.test_channel_follows import _live, _published, _repost_due_now
 
@@ -18,16 +19,16 @@ def test_agents_post_edit_goes_to_the_operator(db, client, monkeypatch):
     assert r.status_code == 200 and r.json()["change_request"]
     db.expire_all()
     assert db.get(Property, pid).floor == floor  # not applied yet, no repost
-    assert not db.query(Job).filter_by(kind="tg_repost", ref=str(pid), done_at=None).count()
+    assert not db.query(Job).filter_by(kind="tg_post_sync", ref=str(pid), done_at=None).count()
     cr = db.query(ChangeRequest).filter_by(entity_id=pid).one()
     assert set(cr.payload) == {"floor", "pf:pets"}  # the unchanged area (45 = 45.0) is not a change
     change_requests.decide(db, cr.id, nino, True)
     db.expire_all()
     p = db.get(Property, pid)
     assert p.floor == (floor or 0) + 2 and p.post_fields["pets"] == pets
-    _repost_due_now(db)
+    monkeypatch.setattr(notify, "edit_post", lambda prop, chat, mid: True)  # the approved edit changes the post in place
     worker.tick()
-    assert len(_live(db, pid)) == 1 and _live(db, pid) == ["120"]
+    assert len(_live(db, pid)) == 1 and _live(db, pid) == ["110"]
 
 
 def test_repost_limit_one_per_five_objects(db, client, monkeypatch):
