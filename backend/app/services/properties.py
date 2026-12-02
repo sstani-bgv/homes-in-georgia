@@ -523,7 +523,7 @@ def take(db: Session, listing_id: str | None, agent: User, manual_fields: dict |
         p = Property(listing_id=listing.id, source_type=source_type_of(listing), source_url=urls[0] if urls else None,
                      source_external_id=listing.id, address=listing.address, district=listing.district,
                      price=listing.price_usd, bedrooms=listing.bedrooms, area=listing.area, floor=listing.floor,
-                     description=listing.description_ru, ai_flags=listing_flags(listing))
+                     description=listing_description_en(listing), ai_flags=listing_flags(listing))
         prefill(p, listing)
     else:
         f = manual_fields or {}
@@ -2359,6 +2359,28 @@ def short_address(address: str | None, district: str | None = None) -> str | Non
 
 
 _FOREIGN = re.compile(r"[а-яА-ЯёЁა-ჰ]")
+
+
+def listing_description_en(listing: Listing) -> str | None:
+    """The object's description when an ad is taken into work (Irakli 12-02: the scraped Russian text landed in the card):
+    the ad's English text, else the Russian / Georgian one translated; no model or a failure: nothing (the ad stays linked)."""
+    if listing.description_en:
+        return listing.description_en
+    text = (listing.description_ru or "").strip()
+    if not text or not _FOREIGN.search(text):
+        return text or None
+    if not os.environ.get("OPENAI_API_KEY"):
+        return None
+    try:
+        from app.services.contracts import _llm
+        out = _llm().ask("Translate this apartment listing description into natural English. Keep facts, numbers, street and "
+                         "place names (transliterated); no additions, no emojis, no hashtags.\n\n" + text,
+                         {"type": "object", "additionalProperties": False, "required": ["en"],
+                          "properties": {"en": {"type": "string"}}}, retries=1, timeout=30, purpose="take_translate")
+        return str(out.get("en") or "").strip() or None
+    except Exception as e:  # noqa: BLE001
+        log.warning("take description translate failed for %s: %s", listing.id, e)
+        return None
 
 
 def post_description(db: Session, p: Property) -> str:
