@@ -141,3 +141,19 @@ def test_deal_price_apart_from_listing_price(db, client):
     ev = db.query(Event).filter_by(entity="deal", entity_id=str(d["id"]), action="price_differs").one()
     assert ev.data["listing_price"] == 1100 and ev.data["price"] == 1000 and ev.data["reason"] == "скидка за срок"
     assert ev.actor_id == zaza.id and ev.at
+
+
+def test_staff_deal_makes_object_exclusive(db, client):
+    """The operator closes a deal as exclusive from the form: the object turns exclusive; an agent's flag is ignored."""
+    from app.models import Property
+    zaza = make_user(db, "agent", "Zaza Beridze", agent_tag="Zaza")
+    nino = make_user(db, "operator", "Нино")
+    p1 = _object(db, client, zaza)
+    r2 = client.post("/api/properties", json={"listing_id": make_listing(db, "ss2", address="ул. Руставели 5", text="other").id}, headers=auth(zaza))
+    p2 = r2.json()["id"]
+    r = client.post("/api/deals", headers=auth(zaza), json={"property_id": p1, "is_exclusive": True, "rent_from": "2030-01-01"})
+    assert r.status_code == 200 and r.json()["is_exclusive"] is False
+    r = client.post("/api/deals", headers=auth(nino), json={"property_id": p2, "agent_id": zaza.id, "is_exclusive": True, "rent_from": "2030-01-01"})
+    assert r.status_code == 200 and r.json()["is_exclusive"] is True
+    db.expire_all()
+    assert db.get(Property, p1).is_exclusive is False and db.get(Property, p2).is_exclusive is True

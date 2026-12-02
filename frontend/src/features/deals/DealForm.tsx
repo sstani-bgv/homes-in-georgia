@@ -89,16 +89,16 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
   const found = useQuery({ queryKey: ['deal-search', dq, leadId], queryFn: () => api.properties.dealSearch({ q: dq, lead_id: leadId }), enabled: !pid && !manual && !!dq });
   const picked = useQuery({ queryKey: ['deal-pick', pid, f.deal_type, leadId], queryFn: () => api.properties.dealSearch({ pid: pid!, deal_type: f.deal_type, lead_id: leadId }), enabled: !!pid });
   const obj = pid ? picked.data?.items[0] : undefined;
-  const ro = (k: string) => k !== 'price' && !!obj?.fields && k in obj.fields;  // the deal's price is never locked: the actual one may differ from the ad's
+  const ro = (k: string) => k !== 'price' && !(k === 'is_exclusive' && isStaff) && !!obj?.fields && k in obj.fields;  // the deal's price is never locked: the actual one may differ from the ad's
   const listingPrice = Number(obj?.fields?.price) || 0;
   const priceDiffers = listingPrice > 0 && Number(f.price) > 0 && Number(f.price) !== listingPrice;
-  useEffect(() => { if (obj?.fields) setF((x) => ({ ...x, ...obj.fields, ...(touched.current.has('price') ? { price: x.price } : {}) })); }, [obj]);
+  useEffect(() => { if (obj?.fields) setF((x) => ({ ...x, ...obj.fields, ...(touched.current.has('price') ? { price: x.price } : {}), ...(isStaff && touched.current.has('is_exclusive') ? { is_exclusive: x.is_exclusive } : {}) })); }, [obj]);
   // from the object card the deal is the object's agent's (staff file it for them); once, the agent can be changed
   const agentSet = useRef(false);
   useEffect(() => { if (isStaff && obj?.agent_id && !agentSet.current) { agentSet.current = true; upd('agent_id', obj.agent_id); } }, [obj]); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (id: number | null) => {
     if (obj?.fields) setF((x) => ({ ...x, ...Object.fromEntries(Object.keys(obj.fields!).map((k) => [k, k === 'is_exclusive' ? false : ''])) }));
-    touched.current.delete('price'); setPid(id); setManual(false); setExists(null);
+    touched.current.delete('price'); touched.current.delete('is_exclusive'); setPid(id); setManual(false); setExists(null);
   };
   const objLink = (id: number) => (loc.pathname.startsWith('/m/') ? `/m/properties/${id}` : `/objects/${id}`);
 
@@ -267,7 +267,7 @@ export function DealForm({ leadId, propertyId, onDone }: { leadId?: number; prop
               <div className="span2 row row-wrap gap-lg">
                 <Switch checked={f.is_exclusive} onChange={(v) => !ro('is_exclusive') && upd('is_exclusive', v)} label={f.is_exclusive ? 'Эксклюзив объекта' : 'Неэксклюзив: агенту 50%'} />
                 <Switch checked={f.is_rerented} onChange={(v) => upd('is_rerented', v)} label="Повторная сдача" />
-                {pid && ro('is_exclusive') && !f.is_exclusive && (
+                {pid && !isStaff && ro('is_exclusive') && !f.is_exclusive && (
                   <div className="muted" style={{ fontSize: 12 }}>
                     {obj?.status === 'archived' ? 'Объект в архиве: сначала «Снова в работу» на карточке, затем «Оформить эксклюзив». ' : 'Эксклюзив берётся из объекта: оформите его на карточке («Оформить эксклюзив»). '}
                     <Link to={objLink(pid)}>Открыть объект #{pid}</Link>

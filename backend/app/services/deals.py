@@ -259,6 +259,10 @@ def create(db: Session, data: dict, actor: User | None, commit: bool = True, not
             if not p.cadastral_code and (data.get("cadastral") or "").strip():
                 p.cadastral_code = data["cadastral"].strip()
             form_price = data.get("price")
+            # staff close the deal as exclusive from the form: the object becomes exclusive (nothing is sent to the owner)
+            staff_excl = actor is not None and at_least(actor, "operator") and data.get("is_exclusive") in (True, "true", "1", 1, "on", "yes")
+            if staff_excl and not p.is_exclusive:
+                p.is_exclusive = True
             data.update(properties.deal_fields(db, p, actor, data.get("deal_type") or "rent"))
             listing_price = data.get("price")  # the object's price now; the deal's own (typed) one wins, the object stays as is
             if form_price not in (None, ""):
