@@ -422,6 +422,29 @@ def set_rent_dates(db: Session, deal_id: int, actor: User, rent_from, rent_to) -
     return deal
 
 
+def set_exclusive(db: Session, deal_id: int, actor: User) -> Deal:
+    """Staff make a pending deal exclusive after the fact (Irakli, #4589): the object turns exclusive too (nothing is sent
+    to the owner) and the split is recounted by calc() like at create. A manual platform_amount/split is not kept."""
+    if not at_least(actor, "operator"):
+        raise forbidden("only operators make a deal exclusive")
+    deal = get_or_404(db, Deal, int(deal_id), "deal", lock=True)
+    if deal.status != "pending":
+        raise DomainError("bad_status", "Эксклюзив правят у неподтверждённой сделки")
+    if deal.is_exclusive:
+        return deal
+    nums = calc(price=deal.price, commission_pct=deal.commission_pct, commission_total=deal.commission_total,
+                agent_level=deal.agent_level, recruit_pct=deal.recruit_pct, recruit_amount=deal.recruit_amount,
+                client_src=deal.client_src, is_rerented=bool(deal.is_rerented), is_exclusive=True, scenario=deal.scenario)
+    for k in ("platform_amount", "agent_amount", "client_src_amount"):
+        setattr(deal, k, nums[k])
+    deal.distribution, deal.is_exclusive = nums["distribution"], True
+    if deal.property_id and (p := db.get(Property, deal.property_id)) and not p.is_exclusive:
+        p.is_exclusive = True
+    log_event(db, "deal", deal.id, "exclusive", actor)
+    db.commit()
+    return deal
+
+
 def confirm(db: Session, deal_id: int, actor: User) -> Deal:
     """B6/C9c: operator confirms → exclusive counter/level, lead rented, T14 + contract jobs."""
     if not at_least(actor, "operator"):

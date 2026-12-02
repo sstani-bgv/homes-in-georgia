@@ -136,6 +136,11 @@ def deals_rent_dates(deal_id: int, body: RentDatesIn, db: Session = Depends(get_
     return deals.out(deals.set_rent_dates(db, deal_id, user, body.rent_from, body.rent_to), user)
 
 
+@router.patch("/deals/{deal_id}/exclusive")
+def deals_exclusive(deal_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require_level("operator"))):
+    return deals.out(deals.set_exclusive(db, deal_id, user), user)
+
+
 @router.post("/deals/{deal_id}/confirm")
 def deals_confirm(deal_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(require_level("operator"))):
     return deals.out(deals.confirm(db, deal_id, user), user)

@@ -269,6 +269,7 @@ export const api = {
     get: (id: number) => http.get<Deal>(`/deals/${id}`),
     confirm: (id: number) => http.post<Deal>(`/deals/${id}/confirm`),
     setRentDates: (id: number, b: { rent_from: string; rent_to: string | null }) => http.patch<Deal>(`/deals/${id}/rent-dates`, b),
+    setExclusive: (id: number) => http.patch<Deal>(`/deals/${id}/exclusive`),
     cancel: (id: number, reason?: string) => http.post<Deal>(`/deals/${id}/cancel`, { reason }),
     expiring: (days = 30) => http.get<L<Deal>>('/deals/expiring', { days }),
     find: (cadastral: string) => http.get<L<Deal>>('/deals/find', { cadastral }),

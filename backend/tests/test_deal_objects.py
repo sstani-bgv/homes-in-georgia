@@ -157,3 +157,20 @@ def test_staff_deal_makes_object_exclusive(db, client):
     assert r.status_code == 200 and r.json()["is_exclusive"] is True
     db.expire_all()
     assert db.get(Property, p1).is_exclusive is False and db.get(Property, p2).is_exclusive is True
+
+
+def test_staff_makes_pending_deal_exclusive(db, client):
+    """Irakli #4589: a pending deal created non-exclusive is switched by staff; split recounted, object exclusive, agent forbidden."""
+    from app.models import Property
+    zaza = make_user(db, "agent", "Zaza Beridze", agent_tag="Zaza")
+    nino = make_user(db, "operator", "Нино")
+    p1 = _object(db, client, zaza)
+    d = client.post("/api/deals", headers=auth(nino), json={"property_id": p1, "agent_id": zaza.id, "price": 1000, "commission_pct": 100, "rent_from": "2030-01-01"}).json()
+    assert d["is_exclusive"] is False and d["platform_amount"] == 500
+    url = f"/api/deals/{d['id']}/exclusive"
+    assert client.patch(url, headers=auth(zaza)).status_code == 403
+    r = client.patch(url, headers=auth(nino))
+    assert r.status_code == 200 and r.json()["is_exclusive"] is True
+    assert r.json()["platform_amount"] + r.json()["agent_amount"] == 1000  # recounted by calc(), the split adds up
+    db.expire_all()
+    assert db.get(Property, p1).is_exclusive is True

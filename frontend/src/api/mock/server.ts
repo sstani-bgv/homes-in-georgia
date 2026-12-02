@@ -1183,3 +1183,8 @@ on('PATCH', '/deals/:id/rent-dates', (m, b) => {
   Object.assign(d, { rent_from: (b as { rent_from: string }).rent_from, rent_to: (b as { rent_to?: string | null }).rent_to ?? null });
   return d;
 });
+on('PATCH', '/deals/:id/exclusive', (m) => {
+  const d = F.deals.find((x) => x.id === Number(m[1]))!;
+  d.is_exclusive = true;
+  return d;
+});
