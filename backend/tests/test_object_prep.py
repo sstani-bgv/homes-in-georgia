@@ -206,8 +206,9 @@ def test_staff_add_photos_to_a_published_object(db, client):
     db.commit()
     op = make_user(db, "operator")
     file = {"files": ("b.jpg", b"\xff\xd8x", "image/jpeg")}
-    assert client.post(f"/api/properties/{p.id}/media", headers=auth(ag), files=file).status_code == 409
+    # since 12-03 the object's agent may add media to his published object too (test_agent_media_published)
+    assert client.post(f"/api/properties/{p.id}/media", headers=auth(ag), files=file).status_code == 200
     r = client.post(f"/api/properties/{p.id}/media", headers=auth(op), files=file)
     assert r.status_code == 200, r.text
     db.expire_all()
-    assert len(properties.media(db, p.id)) == 2 and db.get(Property, p.id).status == "published"
+    assert len(properties.media(db, p.id)) == 3 and db.get(Property, p.id).status == "published"
