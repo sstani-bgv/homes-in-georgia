@@ -95,9 +95,11 @@ def _require_owner(p: Property, actor: User):
     raise forbidden("object is taken by another agent")
 
 
-def _require_media_editable(p: Property, actor: User):
+def _require_media_editable(p: Property, actor: User, live: bool = False):
+    """live: photo/video of a published object stay open to its agent (Irakli / David 12-03: add, replace, delete);
+    the checklist, contract and owner docs keep the early-steps rule."""
     _require_owner(p, actor)
-    if not at_least(actor, "operator") and p.status not in AGENT_MEDIA_STATUSES:
+    if not at_least(actor, "operator") and p.status not in AGENT_MEDIA_STATUSES + (("published",) if live else ()):
         raise DomainError("submitted", "the object is with the operator: media and checklist are read-only", 409)
 
 
@@ -1443,7 +1445,7 @@ def media_root() -> Path:
 
 
 def _media_check(db: Session, p: Property, actor: User, kinds: list[str]):
-    _require_media_editable(p, actor)
+    _require_media_editable(p, actor, live=True)
     _require_status(p, *AGENT_MEDIA_STATUSES, "review", "published")
     have = dict(db.execute(select(PropertyMedia.kind, func.count()).where(PropertyMedia.property_id == p.id)
                            .group_by(PropertyMedia.kind)).all())
@@ -1527,7 +1529,7 @@ def upload_part(db: Session, pid: int, upload_id: str, name: str, offset: int, t
     if offset == 0:  # the limits before 300 MB travel, not after
         _media_check(db, _prop(db, pid), actor, ["video" if ext in VIDEO_EXT else "photo"])
     else:
-        _require_media_editable(_prop(db, pid), actor)
+        _require_media_editable(_prop(db, pid), actor, live=True)
     db.rollback()
     d = Path(env.MEDIA_DIR) / "uploads"
     d.mkdir(parents=True, exist_ok=True)
@@ -1848,7 +1850,7 @@ def dup_scan(db: Session, pid: int) -> dict | None:
 def set_media_room(db: Session, pid: int, mid: int, room: str | None, actor: User) -> PropertyMedia:
     """Tag one uploaded file with its room after a batch upload (the agent taps the photo)."""
     p = _prop(db, pid)
-    _require_media_editable(p, actor)
+    _require_media_editable(p, actor, live=True)
     m = db.get(PropertyMedia, mid)
     if not m or m.property_id != p.id:
         raise DomainError("not_found", "media not found")
@@ -1860,7 +1862,7 @@ def set_media_room(db: Session, pid: int, mid: int, room: str | None, actor: Use
 def reorder_media(db: Session, pid: int, ids: list[int], actor: User) -> None:
     """The agent's order of the photos/videos (drag-and-drop / arrows): position = index; the post album follows it."""
     p = _prop(db, pid, lock=True)
-    _require_media_editable(p, actor)
+    _require_media_editable(p, actor, live=True)
     rows = {m.id: m for m in media(db, p.id)}
     try:
         ids = [int(i) for i in ids]
@@ -1876,7 +1878,7 @@ def reorder_media(db: Session, pid: int, ids: list[int], actor: User) -> None:
 
 def delete_media(db: Session, pid: int, mid: int, actor: User) -> None:
     p = _prop(db, pid)
-    _require_media_editable(p, actor)
+    _require_media_editable(p, actor, live=True)
     m = db.get(PropertyMedia, mid)
     if not m or m.property_id != p.id:
         raise DomainError("not_found", "media not found")

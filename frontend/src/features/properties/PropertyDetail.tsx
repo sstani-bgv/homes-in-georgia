@@ -936,6 +936,7 @@ function Gallery({ p }: { p: Property }) {
   const fromAd = (p.listing?.photos || []).map((src, i): Shot => ({ id: `l${i}`, kind: 'photo', src }));
   const { toast, set } = useProp(p.id);
   const { user, isStaff } = useAuth();
+  const canMedia = isStaff || p.agent_id === user?.id || p.agent?.id === user?.id;  // the object's own agent edits media of a published object too
   const staffOnly = can(user, 'originals');
   // David 11-26: the cover of a published object — staff may reorder here (backend: media editable for operator+);
   // the channel post follows at the next repost («Поднять пост наверх»)
@@ -963,10 +964,10 @@ function Gallery({ p }: { p: Property }) {
           <a key={v.id} className="btn btn-secondary btn-sm" href={mediaUrl(v.src)} download={`object_${p.id}_video${vs.length > 1 ? `_${i + 1}` : ''}.mp4`}>
             {t('Скачать видео')}{vs.length > 1 ? ` ${i + 1}` : ''}</a>))}
       </div> : undefined}>
-      {isStaff && own.length > 1 && <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>{t('Перетащите, чтобы поменять порядок (на телефоне — долгое нажатие). Первое фото — обложка; пост в канале обновится после «Поднять пост наверх».')}</div>}
-      {isStaff && own.length > 0 && p.status === 'published' && <div className="col gap-sm" style={{ marginBottom: 8 }}><MediaUpload p={p} block={false} /></div>}
-      <MediaGrid items={own.length ? own : fromAd} onOrder={isStaff && own.length > 1 ? (ids) => order.mutate(ids.map(Number)) : undefined}
-        onDelete={isStaff && own.length ? async (id) => { if (await confirm(t('Удалить этот файл из объекта?'))) del.mutate(Number(id)); } : undefined} />
+      {canMedia && own.length > 1 && <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>{t('Перетащите, чтобы поменять порядок (на телефоне — долгое нажатие). Первое фото — обложка; пост в канале обновится после «Поднять пост наверх».')}</div>}
+      {canMedia && p.status === 'published' && <div className="col gap-sm" style={{ marginBottom: 8 }}><MediaUpload p={p} block={false} /></div>}
+      <MediaGrid items={own.length ? own : fromAd} onOrder={canMedia && own.length > 1 ? (ids) => order.mutate(ids.map(Number)) : undefined}
+        onDelete={canMedia && own.length ? async (id) => { if (await confirm(t('Удалить этот файл из объекта?'))) del.mutate(Number(id)); } : undefined} />
     </Card>
   );
 }
