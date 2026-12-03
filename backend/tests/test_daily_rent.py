@@ -198,7 +198,7 @@ def test_ical_import_export_and_conflicts(client, db, boss):
     # Booking's feed: Airbnb's reservation + «Not available»; our Booking stay is not sent back to Booking
     r = client.get(f"/api/public/daily-rent/ical/{bk['export_token']}.ics")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/calendar")
-    assert "DTSTART;VALUE=DATE:20261201" in r.text and "DTSTART;VALUE=DATE:20261220" in r.text and "20261203" not in r.text
+    assert "DTSTART;VALUE=DATE:20261201" in r.text and "DTSTART;VALUE=DATE:20261220" in r.text and "DTSTART;VALUE=DATE:20261203" not in r.text  # not the bare date: DTSTAMP is today
     # Airbnb's feed: only our Booking stay
     t = client.get(f"/api/public/daily-rent/ical/{air['export_token']}.ics").text
     assert "DTSTART;VALUE=DATE:20261203" in t and "20261201" not in t.replace("DTSTAMP:20261201", "")  # DTSTAMP is today
