@@ -157,6 +157,28 @@ def test_detail_legacy_ids_and_photos(db, client):
     assert client.get(f"/api/public/site/photos/o{p.id}/0").status_code == 404
 
 
+def test_own_uploads_get_the_watermark_on_the_site(db, client, monkeypatch):
+    """Irakli 12-03: new publications had no watermark. Our uploads (uploaded_by) are stored clean and shown watermarked;
+    the imported ones (uploaded_by empty) already carry it and are served as they are."""
+    import importlib.util
+    from app.telegram import notify
+    spec = importlib.util.spec_from_file_location("notify_real", notify.__file__)  # conftest stubs notify.*
+    real = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(real)
+    monkeypatch.setattr(notify, "watermarked", real.watermarked)
+    run(db, [RENT])
+    p = by_site(db, "rent-551776")
+    m = db.query(PropertyMedia).filter_by(property_id=p.id, kind="photo").order_by(PropertyMedia.position).all()
+    m[0].uploaded_by = make_user(db, "operator").id
+    db.commit()
+    px = lambda url: Image.open(io.BytesIO(client.get(url).content)).convert("RGB")
+    plain, marked = px(f"/api/public/site/photos/o{p.id}/1"), px(f"/api/public/site/photos/o{p.id}/0")
+    assert len(set(plain.getdata())) == 1  # imported: untouched, one flat colour
+    assert len(set(marked.getdata())) > 1  # own upload: the watermark is on it
+    r = client.get(f"/api/public/site/photos/o{p.id}/0?p=1")
+    assert r.headers["content-type"] == "image/webp" and len(set(Image.open(io.BytesIO(r.content)).convert("RGB").getdata())) > 1
+
+
 # ---------------------------------------------------------------- CRM API
 
 def up(client, h, kind, oid, n=1, name="a.jpg"):

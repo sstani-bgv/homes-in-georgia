@@ -1,14 +1,19 @@
 """Public API for the site hge.ge (no login; same origin behind Caddy). Logic: services/site_feed.py."""
 import mimetypes
-
 import json
+import os
+import tempfile
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import storage
+from app.config import settings as env
 from app.db import get_db
+from app.models import Property, PropertyMedia
 from app.services import site_analytics, site_feed
 from app.services.errors import DomainError
 
@@ -28,6 +33,33 @@ def _file(key: str, preview: bool = False):
         raise DomainError("not_found", "file missing")
     f = (storage.local_preview(f, key) if preview else None) or f
     return FileResponse(f, media_type=mimetypes.guess_type(f.name)[0] or "image/jpeg", headers=PHOTO_CACHE)
+
+
+def _marked(key: str, preview: bool):
+    """Our own uploads (uploaded_by set) are stored without the agency watermark (the originals chat / zip need them
+    clean); the site shows them watermarked, like the old stand's photos (Irakli 12-03: none on new publications).
+    A derivative made on first view, cached under MEDIA_DIR/cache/wm (gone with the cache -> made again)."""
+    base = Path(env.MEDIA_DIR) / "cache" / "wm" / key
+    dest = base.with_name(base.name + (".p.webp" if preview else ".jpg"))
+    if dest.is_file():
+        return FileResponse(dest, media_type=mimetypes.guess_type(dest.name)[0], headers=PHOTO_CACHE)
+    from app.telegram.notify import watermarked
+    with tempfile.TemporaryDirectory() as tmp:
+        if not (src := storage.fetch(key, tmp)):
+            raise DomainError("not_found", "file missing")
+        out = watermarked(src, tmp)
+        data = Path(out).read_bytes() if out != src else None
+    if data is None:  # Pillow could not read it: the plain file, nothing cached
+        return _file(key, preview)
+    if preview and (pv := storage.make_preview(data)):
+        data = pv
+    else:  # no preview made: the watermarked JPEG itself
+        dest = base.with_name(base.name + ".jpg")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(f"{dest.name}.{os.getpid()}.tmp")
+    part.write_bytes(data)
+    os.replace(part, dest)  # atomic: two first views never serve half a file
+    return FileResponse(dest, media_type=mimetypes.guess_type(dest.name)[0], headers=PHOTO_CACHE)
 
 
 @public.get("/listings")
@@ -50,6 +82,9 @@ def photo(ident: str, n: int, preview: bool = Query(False, alias="p"), db: Sessi
     keys = site_feed.keys(db, o) if o else []
     if not 0 <= n < len(keys):
         raise DomainError("not_found", "photo not found")
+    if isinstance(o, Property) and db.scalar(select(PropertyMedia.uploaded_by).where(
+            PropertyMedia.property_id == o.id, PropertyMedia.path == keys[n]).limit(1)) is not None:
+        return _marked(keys[n], preview)
     return _file(keys[n], preview)
 
 
