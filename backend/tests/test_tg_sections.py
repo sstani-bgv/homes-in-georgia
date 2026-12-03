@@ -164,9 +164,44 @@ def test_album_refused_falls_back_without_the_video(bot, monkeypatch, tmp_path):
         return [r] if method == "sendMediaGroup" else r
     monkeypatch.setattr(tg, "call", call)
     ref = notify.publish_post(post)
-    assert ref and [m for m, _ in bot.sent] == ["sendMediaGroup", "sendVideo"]
+    assert ref and [m for m, _ in bot.sent] == ["sendMediaGroup", "sendVideo", "sendMessage"]
     assert "без видео" not in ref[4] and "видео не вошло" in ref[4] and "отдельным" in ref[4]
     refuse["sendMediaGroup"] = lambda p: True
     bot.sent.clear()
     ref = notify.publish_post(post)
     assert ref and bot.sent == [("sendMessage", MAIN)] and "без медиа" in ref[4]
+
+
+def test_post_is_an_album_then_a_text_message_with_buttons(bot, monkeypatch, tmp_path):
+    """Irakli / David 12-03: Telegram's search and feed index a message's text, not an album's caption: the photos go as
+    a caption-less album, the post's text + the inline buttons as its own message (the post's id), all ids kept for
+    delete / edit; a refused text takes the bare album away again."""
+    f = tmp_path / "f"
+    f.write_bytes(b"x")
+    monkeypatch.setattr(notify, "storage", SimpleNamespace(fetch=lambda key, tmp: str(f)))
+    monkeypatch.setattr(notify, "_bot_media", lambda media, tmp: media)
+    monkeypatch.setattr(notify, "_meta", lambda k, p: {})
+    monkeypatch.setattr(notify, "post_chat", lambda kind: (MAIN, None))
+    calls, ids = [], iter(range(10, 30))
+
+    def call(method, files=None, **p):
+        calls.append((method, p))
+        if method == "sendMessage" and refuse_text:
+            return None
+        n = next(ids)
+        return [{"message_id": n}, {"message_id": n + 100}] if method == "sendMediaGroup" else {"message_id": n, "chat": {"id": -100}}
+    monkeypatch.setattr(tg, "call", call)
+    monkeypatch.setattr(tg, "send", lambda chat, text, keyboard=None, **kw: call("sendMessage", chat_id=chat, text=text, reply_markup=keyboard))
+    kb = {"inline_keyboard": [[{"text": "📍 On the map", "url": "https://x/map"}], [{"text": "💬 Contact", "url": "https://t.me/b"}]]}
+    post = _post("rent")
+    post.post_media_keys, post.post_text, post.post_keyboard = [("photo", "a"), ("photo", "b")], "#Rent #Vake $500", kb
+    refuse_text = False
+    ref = notify.publish_post(post)
+    assert [m for m, _ in calls] == ["sendMediaGroup", "sendMessage"]
+    assert not any("caption" in i for i in calls[0][1]["media"])  # the album has no caption
+    assert "#Rent" in calls[1][1]["text"] and calls[1][1]["reply_markup"] == kb
+    assert ref[0] == 11 and ref[3] == [10, 110, 11]  # the post's id is the text message; the album's ids are kept
+    calls.clear()
+    refuse_text = True
+    assert notify.publish_post(post) is None
+    assert calls[-1][0] == "deleteMessages" and calls[-1][1]["message_ids"] == [12, 112]

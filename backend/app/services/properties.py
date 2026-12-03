@@ -829,7 +829,7 @@ def sync_post(db: Session, p: Property, actor: User | None = None) -> dict:
             publish(db, p.id, None, tg=True, site=not p.site_hidden)
             st["ok"] = True
         else:
-            p.post_text = text  # transient, read by notify.edit_post
+            p.post_text, p.post_keyboard = text, post_keyboard(db, p)  # transient, read by notify.edit_post
             same = (m.get("sync") or {}).get("ok") and (m.get("sync") or {}).get("sig") == sig  # «not modified» is no error
             st["ok"] = bool(_notify("edit_post", p, ref[0], mid)) or bool(same)
             st["error"] = None if st["ok"] else "Telegram не принял правку поста"
@@ -2415,6 +2415,18 @@ def post_description(db: Session, p: Property) -> str:
     return en
 
 
+def _post_head(p: Property) -> str:
+    """«$price · beds · district» — the rich post's title and the map pin's title."""
+    f = p.post_fields or {}
+    district = district_tag(p.district).lstrip("#")
+    beds = "Studio" if p.bedrooms == 0 else (f"{p.bedrooms} bedroom{'s' if p.bedrooms != 1 else ''}" if p.bedrooms else None)
+    commercial = f.get("prop_type") not in RESIDENTIAL
+    price = f.get("sale_price") or (int(p.price) if p.price is not None else None)
+    return " · ".join(x for x in (price and f"${price:,}".replace(",", " "),
+                                  _human(f["prop_type"]).lower() if commercial else beds, (districts.BY_TAG[district][2] if district in districts.BY_TAG else _human(district)),
+                                  f.get("deal") == "Sale" and "for sale") if x)
+
+
 def post_rich(db: Session, p: Property, media: list[str]) -> str:
     """The post as a Telegram rich message (Bot API sendRichMessage) in the @tbilisi_rent style (Irakli's video
     2026-11-09): photo slideshow, «$price · beds · district» title, «building · m² · floor · ID» line, 📍 address (the
@@ -2423,13 +2435,8 @@ def post_rich(db: Session, p: Property, media: list[str]) -> str:
     no footer (the contacts sit in Tags); an old-base description is cut to its own words (prose()). media: the slideshow items as rich-message links (tg://photo?id=m0, tg://video?id=m1)."""
     f, h = p.post_fields or {}, lambda x: html_.escape(str(x), quote=True)
     sale = f.get("deal") == "Sale"
-    district = district_tag(p.district).lstrip("#")
-    beds = "Studio" if p.bedrooms == 0 else (f"{p.bedrooms} bedroom{'s' if p.bedrooms != 1 else ''}" if p.bedrooms else None)
-    commercial = f.get("prop_type") not in RESIDENTIAL
     price = f.get("sale_price") or (int(p.price) if p.price is not None else None)
-    head = " · ".join(x for x in (price and f"${price:,}".replace(",", " "),
-                                  _human(f["prop_type"]).lower() if commercial else beds, (districts.BY_TAG[district][2] if district in districts.BY_TAG else _human(district)),
-                                  sale and "for sale") if x)
+    head = _post_head(p)
     # Irakli 11-24 (his sample post): «🏢 building · m² · floor», the headline and the description, 📍 a short address ·
     # Ⓜ️ Metro <station>, ✅ the amenities and 💰 deposit · lease open, one collapsed «Parameters, amenities and tags»,
     # «ID …» at the bottom; «Exclusive» stands out when it is one
@@ -2487,9 +2494,19 @@ def post_rich(db: Session, p: Property, media: list[str]) -> str:
                '<a href="https://www.facebook.com/share/18GSsdio3b/?mibextid=LQQJ4d">FB</a> · '
                '<a href="https://youtube.com/@rentintbilisi">YouTube</a></p></details>')
     out.append(f"<p>ID {p.id}</p>")
-    btn = lambda text, href, style="": f'<tg-button type="url"{style} url="{h(href)}">{h(text)}</tg-button>'  # noqa: E731
+    for row in post_buttons(db, p):
+        out.append("<tg-button-row>" + "".join(f'<tg-button type="url" url="{h(href)}">{h(text)}</tg-button>' for text, href in row)
+                   + "</tg-button-row>")
+    return "".join(out)
+
+
+def post_buttons(db: Session, p: Property) -> list[list[tuple[str, str]]]:
+    """The post's url buttons as rows of (text, href): «On the map» and «Contact». Shared by the rich post and the inline
+    keyboard under the channel post's text message (notify.publish_post)."""
     # «On the map»: our map Mini App page with the object's pin (as «📍 На карте» on the bot's cards; a channel can't
     # open a web_app button, so it's a link), Google Maps without a point
+    head = _post_head(p)
+    url = maps_url(db, p) if p.address else None
     listing = db.get(Listing, p.listing_id) if p.listing_id else None
     pin, at = None, None
     if p.lat is not None and p.lng is not None:  # the agent checked it on the map (AddressField)
@@ -2504,12 +2521,14 @@ def post_rich(db: Session, p: Property, media: list[str]) -> str:
     # David 11-23: only «On the map» and «Contact» (no «I like it»; the bot keeps answering plike: of the old posts)
     # the site's map on this object (its point, or the ad's: site_feed.pins), else our pin map; no point at all: Google
     where = (hge_map_url(p.id) if not p.site_hidden else pin) if at else url
-    if where:
-        out.append("<tg-button-row>" + btn("📍 On the map", where) + "</tg-button-row>")
+    rows = [[("📍 On the map", where)]] if where else []
     # «Contact» (back by Stanislav 11-11, own full-width row): /start p<id> -> journey.on_post_start, a lead as before
-    out.append("<tg-button-row>" + btn("💬 Contact", f"https://t.me/{env.BOT_USERNAME.lstrip('@')}?start=p{p.id}")
-               + "</tg-button-row>")
-    return "".join(out)
+    return rows + [[("💬 Contact", f"https://t.me/{env.BOT_USERNAME.lstrip('@')}?start=p{p.id}")]]
+
+
+def post_keyboard(db: Session, p: Property) -> dict:
+    """reply_markup for the channel post's text message: the same buttons as an inline keyboard."""
+    return {"inline_keyboard": [[{"text": t, "url": u} for t, u in row] for row in post_buttons(db, p)]}
 
 
 def hge_map_url(pid: int | None = None) -> str:
@@ -2710,6 +2729,7 @@ def publish(db: Session, pid: int, actor: User, text: str | None = None, media_i
         p.post_text = (text or "").strip() or auto  # transient attributes read by notify.publish_post
         # the rich post is built from the fields: a caption the operator rewrote by hand goes out as the plain album
         p.post_rich = (lambda ids: post_rich(db, p, ids)) if p.post_text == auto else None
+        p.post_keyboard = post_keyboard(db, p)  # the inline buttons under the post's text message
         p.post_media_ids = media_ids
         p.post_channel = channel_kind(p)
         p.progress_key = f"publish:{p.id}"  # the card polls GET /properties/{id}/publish/progress

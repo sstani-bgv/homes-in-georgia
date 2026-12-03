@@ -1449,7 +1449,7 @@ def publish_post(prop):
         if media and originals_topic:
             progress.step(pk, "originals", chat=chat)
             sent += send_group(chat, originals_topic, [("document", p) for _, p, _ in media]) or []
-        m, rich = None, False
+        album = []
         # once: a squeezed video is reused by the album fallback; videos as prepared at upload (tg_video)
         videos = [(p, key) for k, p, key in media if k == "video"]
         prepared = {}
@@ -1459,31 +1459,29 @@ def publish_post(prop):
         progress.step(pk, "photos")
         ready = with_collage(_bot_media([(k, prepared[key] if k == "video" else p) for k, p, key in media], tmp), tmp)
         progress.step(pk, "post", chat=chat)
-        # RICH_POSTS=1: the post as a rich message (Irakli 2026-11-09), unless the operator rewrote the caption by hand;
-        # Telegram refusing it falls back to the album below
-        if conf("RICH_POSTS").strip() in ("1", "true") and callable(getattr(prop, "post_rich", None)):
-            m = send_rich(chat, album_topic, prop, ready)
-        if m:
-            rich = True  # the rich post went out (it can't be edited in place: properties.sync_post reposts it)
-        elif media:
-            res = send_group(chat, album_topic, ready, caption)
+        # the album (photos, video) without a caption, then the post as its own text message: Telegram's search and feed
+        # index a message's text (hashtags, price), not an album's caption (Irakli / David 12-03); the inline buttons
+        # (map, contact) sit on the text message — an album can't carry them. Fallbacks: no video, the video alone, no media.
+        if media:
+            res = send_group(chat, album_topic, ready)
             if not res:  # 2026-11-28 #15720: «Message was not sent» sank the whole publish; one bad file must not
                 warning = _join(warning, "Telegram не принял альбом целиком")
                 plain = [x for x in ready if x[0] != "video"]
-                res = send_group(chat, album_topic, plain, caption) if plain != ready else None  # without the video
+                res = send_group(chat, album_topic, plain) if plain != ready else None  # without the video
                 if res:
                     warning = _join(warning, "видео не вошло в альбом")
                     vid = send_group(chat, album_topic, [x for x in ready if x[0] == "video"][:1]) if len(plain) < len(ready) else None
                     if vid:
-                        sent += vid
+                        album += vid
                         warning = _join(warning, "видео ушло отдельным сообщением")
                 if not res:  # no media at all: the text post still goes
                     warning = _join(warning, "пост ушёл без медиа")
-                    res = [t] if (t := tg.send(chat, caption, thread_id=album_topic)) else None
-            m = res[0] if res else None
-            sent += res[1:] if res else []
-        else:
-            m = tg.send(chat, caption, thread_id=album_topic)
+            album = (res or []) + album
+        m = tg.send(chat, caption, keyboard=g(prop, "post_keyboard") or None, thread_id=album_topic)
+        if not m and album:  # no text, no post: the bare album must not stay in the channel
+            tg.call("deleteMessages", chat_id=chat, message_ids=[x["message_id"] for x in album])
+            album = []
+        sent += album
     if not m:
         return None
     sent.append(m)
@@ -1497,7 +1495,7 @@ def publish_post(prop):
                                             o["name"] and f"👤 {e(o['name'])}", rows and "📞 " + e(phones_text(rows, "\n📞 ")),
                                             url and f'🔗 <a href="{e(url)}">Ссылка на объявление</a>') if x),
                             thread_id=owner_topic))
-    return m["message_id"], url, chat, [x["message_id"] for x in sent if x], warning, rich
+    return m["message_id"], url, chat, [x["message_id"] for x in sent if x], warning, False
 
 
 @safe
@@ -1554,7 +1552,8 @@ def edit_post(prop, chat, message_id):
     """P0-4: the post's text changed (a price, «Скидка»): edited in place, no new post. The album's first message carries
     the caption (editMessageCaption), a text post is editMessageText. -> True when Telegram took it."""
     caption = post_html(g(prop, "post_text") or g(prop, "description") or prop_title(prop), g(prop, "id"))
-    return bool(tg.edit_caption(chat, int(message_id), caption) or tg.edit(chat, int(message_id), caption))
+    return bool(tg.edit(chat, int(message_id), caption, g(prop, "post_keyboard") or None)
+                or tg.edit_caption(chat, int(message_id), caption))
 
 
 @safe
