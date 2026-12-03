@@ -287,19 +287,23 @@ class NotifyTest(unittest.TestCase):
             originals, album = (next(g for g in groups if g["message_thread_id"] == t) for t in ("2", "207"))
             self.assertEqual([x["type"] for x in originals["media"]], ["document", "document"])
             self.assertEqual([x["type"] for x in album["media"]], ["photo", "photo"])
-            self.assertIn('<a href="https://t.me/rent_tbilisi_ge/9859">🌟 Check all listings</a>', album["media"][0]["caption"])
-            self.assertEqual(album["media"][0]["parse_mode"], "HTML")
+            # 12-03: the album goes without a caption, the post is its own text message after it (search and feed index it)
+            self.assertFalse(album["media"][0].get("caption"))
+            post = next(c for c in self.fake.calls(since=m) if c["method"] == "sendMessage" and c.get("message_thread_id") == "207")
+            self.assertIn('<a href="https://t.me/rent_tbilisi_ge/9859">🌟 Check all listings</a>', post["text"])
+            self.assertEqual(post["parse_mode"], "HTML")
             raw = (Path(media_dir) / "properties" / "b.jpg").read_bytes()
             self.assertEqual(Path(originals["media"][0]["file"]).read_bytes(), raw)  # b first: the picked order, no watermark
             self.assertNotEqual(Path(album["media"][0]["file"]).read_bytes(), raw)     # the album photo is watermarked
             owner = self.last("sendMessage", -100300, m)
             # + chat and every message id of the post, so properties.unpost can delete it (88c1cfa)
-            self.assertEqual(ref[:3], (album["message_id"], f"https://t.me/c/300/{album['message_id']}", "-100300"))
-            self.assertEqual(len(ref[3]), 5)  # 2 originals + 2 album photos + the owner card
+            self.assertEqual(ref[:3], (post["message_id"], f"https://t.me/c/300/{post['message_id']}", "-100300"))
+            self.assertEqual(len(ref[3]), 6)  # 2 originals + 2 album photos + the post text + the owner card
             self.assertIn(owner["message_id"], ref[3])
+            self.assertIn(post["message_id"], ref[3])
             self.assertEqual(owner["message_thread_id"], "22")
             self.assertIn("+995 555 12 34 56", owner["text"])
-            self.assertIn(f"https://t.me/c/300/{album['message_id']}", owner["text"])
+            self.assertIn(f"https://t.me/c/300/{post['message_id']}", owner["text"])
         finally:
             settings.MEDIA_DIR = saved
             shutil.rmtree(media_dir, ignore_errors=True)
