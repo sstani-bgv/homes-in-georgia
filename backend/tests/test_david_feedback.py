@@ -213,7 +213,7 @@ def test_rich_post_has_slideshow_params_tags_map_and_buttons(db):
     assert "✅ AC heating<br>💰 Deposit $1500 · from 1 month" in h and "<p>✅ WiFi · Smart TV</p>" in h  # the rest: in the block
     assert "<td>AC heating</td>" in h and "<td>1 month, 12 months</td>" in h
     assert "<details><summary>Parameters, amenities and tags</summary>" in h and "<summary>Tags</summary>" not in h
-    assert "#Discount" in h and "+995 599 20 67 16 #David" in h and f"<p>ID {p.id}</p>" in h
+    assert "#Discount" in h and "+995 599 20 67 16 #agent" in h and f"<p>ID {p.id}</p>" in h
     assert "<tg-map" not in h  # «On the map» opens the map: no second map in the post
     assert h.count("<tg-button ") == 2 and "RentInTbilisi_bot" not in h and "I like it" not in h  # David 11-23
     # «Contact» is back (Stanislav 11-11): its own full-width row, a link to our bot -> /start p<id> (a lead)

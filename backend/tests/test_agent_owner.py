@@ -121,7 +121,7 @@ def test_post_fields_validated_and_full_rent_post(db, client):
     for line in ("⭐️ No one lived ⭐️", "❗️#Exclusive", "🏢 #1Bed #Apartment for #Rent", "✨ #OldBuilding | #Mixed",
                  "🏠 60 sq.m | 10/12 Floor | #CentralHeating", "✅ #Balcony  ✅ #WiFi  ✅ #Stove", "✅ #Conditioner",
                  "✖️ #Elevator  ✖️ #Oven  ✖️ #ParkingPlace", "👬Tenants: 1-3", "🐕Pets: #ByAgreement",
-                 "🕐 #6Month #12Month", "💰 500$ + Deposit 500$", "0% Commission", "#Price300to500", "+995 599 20 67 16 #David · Agent #Zaza"):
+                 "🕐 #6Month #12Month", "💰 500$ + Deposit 500$", "0% Commission", "#Price300to500", "+995 599 20 67 16 #Zaza"):
         assert line in lines, line
     assert "WashingMachine" not in text  # kept on the card, never a post hashtag (Irakli 11-17)
     assert lines.index("👬Tenants: 1-3") < lines.index("💰 500$ + Deposit 500$")  # the generator's order
@@ -189,13 +189,21 @@ def test_post_video_keeps_its_shape_and_sale_footer_links(tmp_path, monkeypatch)
 
 def test_no_agent_post_has_no_unknown_tag_and_publish_warns(db, client, sent):
     from tests.test_change_requests import _verified
-    assert properties.phone_line(None) == "+995 599 20 67 16 #David"
+    assert properties.phone_line(None) == "+995 599 20 67 16 #Platform"
     georgiy, nino, pid = _verified(db, client, sent)  # published by the operator, with an agent
     assert not any(x["note"] for x in client.get(f"/api/properties/{pid}", headers=auth(nino)).json()["publications"])
     db.get(Property, pid).agent_id = None
     db.commit()
     text = client.get(f"/api/properties/{pid}/post", headers=auth(nino)).json()["text"]
-    assert "#???" not in text and "Agent" not in text and "+995 599 20 67 16 #David" in text.split("\n")
+    assert "#???" not in text and "Agent" not in text and "+995 599 20 67 16 #Platform" in text.split("\n")
     assert client.post(f"/api/properties/{pid}/publish", headers=auth(nino)).status_code == 200  # not blocked
     pubs = client.get(f"/api/properties/{pid}", headers=auth(nino)).json()["publications"]
     assert any("нет агента" in (x["note"] or "") for x in pubs)
+
+
+def test_phone_line_tags():
+    from types import SimpleNamespace as U
+    assert properties.phone_line(U(agent_tag="Viktoriia", name="V")) == "+995 599 20 67 16 #Viktoriia"
+    assert properties.phone_line(U(agent_tag="DavidS", name="David")) == "+995 599 20 67 16 #David"
+    assert properties.phone_line(U(agent_tag="David", name="David")) == "+995 599 20 67 16 #David"
+    assert properties.phone_line(None) == "+995 599 20 67 16 #Platform"

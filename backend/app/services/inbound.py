@@ -191,7 +191,7 @@ def parse_listing(text: str, mode: str = "channel") -> dict | None:
     if mode == "topic" and len(text) < 50:
         return None
     before = text.split("[Check all listings]")[0] or text
-    # the last hashtag of the first +995 line: «+995 … #Zaza» (old posts) and «+995 … #David · Agent #Zaza» (ours)
+    # the last hashtag of the first +995 line: «+995 … #Zaza» (old posts) and «+995 … #Zaza» (ours)
     m = (re.search(r"\+995[^\n]*#([A-Za-zА-Яа-я']+)", before) if mode == "channel"
          else re.search(r"[+]995[^\r\n]*#([A-Za-zА-Яа-я]+)", before))
     tag = m[1].replace("'", "") if m else ""

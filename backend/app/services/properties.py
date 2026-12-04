@@ -2185,10 +2185,14 @@ def maps_url(db: Session, p: Property) -> str | None:
 
 
 def phone_line(agent: User | None) -> str:
-    """The number is David's, so #David sits next to it; the object's agent follows as the LAST hashtag of the line
-    (inbound.parse_listing attributes a channel post to the last tag on the +995 line)."""
-    tag = users_svc.tag_of(agent) if agent else ""  # no agent: never a «#???» in a public post
-    return "+995 599 20 67 16 #David" + (f" · Agent {tag}" if tag and tag.lower() != "#david" else "")
+    """The number is David's: the object's agent tag follows it (David's own object: #David; no agent: #Platform).
+    The tag is the LAST hashtag of the line (inbound.parse_listing attributes a channel post to it)."""
+    tag = users_svc.tag_of(agent) if agent else ""
+    if not agent or tag == "#???":
+        tag = "#Platform"
+    elif tag.lower() in ("#david", "#davids"):
+        tag = "#David"
+    return f"+995 599 20 67 16 {tag}"
 
 
 OLD_HEADLINE = re.compile(r"^[ \t]*[⭐🌟].+[⭐🌟]\ufe0f?[ \t]*$", re.M)
