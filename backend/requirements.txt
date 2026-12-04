@@ -1,5 +1,6 @@
 # Backend (API, worker, importer). Versions = the shared repo .venv, 02.11.2026.
 fastapi==0.162.0
+opentelemetry-api==1.38.0   # fastapi pulls it unpinned: 1.46 (12-04) breaks every request, get_logger() takes 1 positional argument (autodeploy tests: 375 failed)
 uvicorn[standard]==0.54.0
 sqlalchemy==2.1.6
 psycopg[binary]==3.3.6
