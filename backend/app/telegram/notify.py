@@ -1303,7 +1303,9 @@ def _bot_media(media, tmp):
     return [x for x in out if x]
 
 
-TG_VIDEO_MAX = 36 * 2**20  # the prepared copy leaves ~12 MB of the upload for the album's photos
+# 2026-12-04: 34 MB copies (+ ~8 MB of photos, one 42 MB request) were refused «Message was not sent» after ~45 s in 6 of 7 album
+# posts, the same file went through once in 15 s; so the copy is small: 720p ≈ 1.2 Mbit/s is plenty for a phone screen
+TG_VIDEO_MAX = 14 * 2**20
 
 
 def _tg_video_key(key):
@@ -1316,7 +1318,7 @@ def _tg_video(key, tmp, src=None):
     the original when it already fits and is upright or ffmpeg fails. 2026-11-16: a 4K HEVC iPhone .mov took ~80 s of
     ffmpeg (decoding, not the x264 preset) inside the publish request."""
     ck = _tg_video_key(key)
-    if (not storage.is_s3() or storage.s3_has(ck)) and (p := storage.fetch(ck, tmp)) and _plain_h264(p):  # not a pre-12-04 non-yuv420p copy
+    if (not storage.is_s3() or storage.s3_has(ck)) and (p := storage.fetch(ck, tmp)) and _plain_h264(p) and os.path.getsize(p) <= TG_VIDEO_MAX:  # not an old big / full-range copy
         return p
     src = src or storage.fetch(key, tmp)
     if not src or (os.path.getsize(src) <= TG_VIDEO_MAX and not _rotation(src) and _plain_h264(src)):
@@ -1347,12 +1349,11 @@ def _squeeze_video(path, tmp, max_bytes):
     try:
         dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
                                    capture_output=True, text=True, timeout=60).stdout.strip() or 0)
-        kbps = min(int(max_bytes * 8 / 1000 / max(dur, 1) * 0.9) - 64, 6000)  # a short clip: no 100 Mbit/s
+        kbps = min(int(max_bytes * 8 / 1000 / max(dur, 1) * 0.9) - 64, 2500)  # a short clip: no 100 Mbit/s
         if dur <= 0 or kbps < 300:  # too long for the budget: a mush is worse than no video
             raise ValueError(f"{dur:.0f} s does not fit {max_bytes // 2**20} MB")
         out = os.path.join(tmp, "v_" + os.path.basename(path) + ".mp4")
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", path, "-vf", "scale=-2:'min(720,ih)'", "-c:v", "libx264",
-                        "-pix_fmt", "yuv420p", "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k",
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", path, "-vf", "scale=-2:'min(720,ih)':out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k",
                         "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out], check=True, timeout=900,
                        preexec_fn=lambda: os.nice(10))  # the API shares the CPU
         if os.path.getsize(out) <= max_bytes:
@@ -1473,22 +1474,18 @@ def publish_post(prop):
         progress.step(pk, "post", chat=chat)
         # the album (photos, video) without a caption, then the post as its own text message: Telegram's search and feed
         # index a message's text (hashtags, price), not an album's caption (Irakli / David 12-03); the inline buttons
-        # (map, contact) sit on the text message — an album can't carry them. Fallbacks: no video, the video alone, no media.
+        # (map, contact) sit on the text message — an album can't carry them. Fallbacks: no video, no media.
         if media:
             res = send_group(chat, album_topic, ready)
             if not res:  # 2026-11-28 #15720: «Message was not sent» sank the whole publish; one bad file must not
                 warning = _join(warning, "Telegram не принял альбом целиком")
                 plain = [x for x in ready if x[0] != "video"]
-                res = send_group(chat, album_topic, plain) if plain != ready else None  # without the video
-                if res:
-                    warning = _join(warning, "видео не вошло в альбом")
-                    vid = send_group(chat, album_topic, [x for x in ready if x[0] == "video"][:1]) if len(plain) < len(ready) else None
-                    if vid:
-                        album += vid
-                        warning = _join(warning, "видео ушло отдельным сообщением")
-                if not res:  # no media at all: the text post still goes
+                res = send_group(chat, album_topic, plain) if plain != ready else None  # without the video, no lone video later:
+                if res:  # it would land apart from the post (12-04 #15923: album, a stranger's post, the video, the text)
+                    warning = _join(warning, "видео не вошло в пост")
+                else:  # no media at all: the text post still goes
                     warning = _join(warning, "пост ушёл без медиа")
-            album = (res or []) + album
+            album = res or []
         m = tg.send(chat, caption, keyboard=g(prop, "post_keyboard") or None, thread_id=album_topic)
         if not m and album:  # no text, no post: the bare album must not stay in the channel
             tg.call("deleteMessages", chat_id=chat, message_ids=[x["message_id"] for x in album])

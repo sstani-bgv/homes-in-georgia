@@ -143,8 +143,8 @@ def test_originals_only_at_the_first_publication(db, client, monkeypatch):
 
 
 def test_album_refused_falls_back_without_the_video(bot, monkeypatch, tmp_path):
-    """2026-11-28 #15720: sendMediaGroup «Message was not sent» sank the publish (502). Now: the album without the video,
-    the video on its own, a warning; and when nothing goes, the text post."""
+    """2026-11-28 #15720: sendMediaGroup «Message was not sent» sank the publish (502). Now: the album without the video and
+    right after it the text, NO lone video (12-04 #15923: it landed apart from the post), a warning; nothing goes: the text."""
     f = tmp_path / "f"
     f.write_bytes(b"x")
     monkeypatch.setattr(notify, "storage", SimpleNamespace(fetch=lambda key, tmp: str(f)))
@@ -164,8 +164,8 @@ def test_album_refused_falls_back_without_the_video(bot, monkeypatch, tmp_path):
         return [r] if method == "sendMediaGroup" else r
     monkeypatch.setattr(tg, "call", call)
     ref = notify.publish_post(post)
-    assert ref and [m for m, _ in bot.sent] == ["sendMediaGroup", "sendVideo", "sendMessage"]
-    assert "без видео" not in ref[4] and "видео не вошло" in ref[4] and "отдельным" in ref[4]
+    assert ref and [m for m, _ in bot.sent] == ["sendMediaGroup", "sendMessage"]
+    assert "видео не вошло в пост" in ref[4] and "отдельным" not in ref[4]
     refuse["sendMediaGroup"] = lambda p: True
     bot.sent.clear()
     ref = notify.publish_post(post)
