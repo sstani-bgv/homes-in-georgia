@@ -1309,7 +1309,7 @@ function ExclusiveContract({ p, canEdit, nested }: { p: Property; canEdit: boole
       {c ? <div className="alert alert-ok">{t('Договор подписан {at}', { at: fmtDateTime(c.created_at) })} · <a href={mediaUrl(c.url)} target="_blank" rel="noreferrer"><FileText size={14} /> {t('скачать PDF')}</a></div>
         : waived ? null : <div className="alert alert-warn">{t('Нет договора: без подписанного PDF объект нельзя отправить оператору')}</div>}
       {!c && <NoEsign p={p} canEdit={canEdit} />}
-      {canEdit && !waived && <>
+      {canEdit && <>
         {!link && !c && !p.is_exclusive && <div className="muted" style={{ fontSize: 12 }}>{t('Сохраняем — ссылка для собственника появится через секунду…')}</div>}
         {link && !c && <>
           <div className="muted" style={{ fontSize: 12 }}>{t('Отправьте собственнику ссылку: он заполнит данные и распишется, PDF появится здесь сам. Обновите карточку после подписи.')}</div>

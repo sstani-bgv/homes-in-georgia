@@ -226,3 +226,22 @@ def test_operator_approves_while_dups_wait_and_the_contract_step_counts(db, clie
     assert "эксклюзивный договор (PDF)" not in card["missing"] and card["no_esign"]["status"] == "approved"
     db.expire_all()
     assert _code(db, p.id, ag)[0] == "no_owner_docs"  # the owner documents are their own rule; the contract no longer blocks
+
+
+def test_owner_can_still_esign_after_no_esign_promise(db, client, sent):
+    """David 12-04 (290541): after «подгружу в течение суток» the signing link stays; an e-signed contract closes the promise."""
+    ag = make_user(db, "agent", "Гиорги")
+    p = _ready(db, ag, "ss1", address="Пекини 1")
+    p.is_exclusive = True
+    db.commit()
+    client.post(f"/api/properties/{p.id}/exclusive-no-esign", data={"reason": "подгружу в течение суток"}, headers=auth(ag))
+    card = client.get(f"/api/properties/{p.id}", headers=auth(ag)).json()
+    token = card["exclusive_sign_token"]
+    assert card["no_esign"]["status"] == "pending" and token
+    form = {"full_name": "Гиорги Беридзе", "personal_id": "01001012345", "phone": "+995 555 12 34 56", "consent": "true"}
+    files = {"file": ("c.pdf", PDF), "id_doc": ("passport.jpg", b"\xff\xd8\xff\xe0x"), "extract": ("e.pdf", PDF)}
+    assert client.post(f"/api/public/exclusive/{token}", data=form, files=files).status_code == 200
+    db.expire_all()
+    assert properties.contract(db, p.id)
+    job = db.query(Job).filter_by(kind="contract_promise", ref=str(p.id)).one()
+    assert worker.run_job(db, job) == "stale" and not any("не загружен" in a[1] for a in sent.of("prop_event"))
