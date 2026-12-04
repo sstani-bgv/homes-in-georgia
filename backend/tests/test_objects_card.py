@@ -81,7 +81,7 @@ def test_base_search_words_order_and_counts(db, client):
 
 def test_published_photos_fit_telegram(tmp_path):
     """A 48 MP iPhone original (8064x6048, 11 MB) is refused by Telegram (PHOTO_INVALID_DIMENSIONS): the post gets a
-    watermarked JPEG of at most 2560 px."""
+    watermarked JPEG of at most 1920 px."""
     import importlib.util
     from PIL import Image
     from app.telegram import notify
@@ -91,7 +91,7 @@ def test_published_photos_fit_telegram(tmp_path):
     src = tmp_path / "big.jpg"
     Image.new("RGB", (8064, 6048), "white").save(src)
     with Image.open(real.watermarked(str(src), str(tmp_path))) as out:
-        assert (out.format, out.size) == ("JPEG", (2560, 1920))
+        assert (out.format, out.size) == ("JPEG", (1920, 1440))
 
 
 def test_previews_are_served_from_the_server_disk(db, client, tmp_path, monkeypatch):

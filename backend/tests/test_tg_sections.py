@@ -172,6 +172,28 @@ def test_album_refused_falls_back_without_the_video(bot, monkeypatch, tmp_path):
     assert ref and bot.sent == [("sendMessage", MAIN)] and "без медиа" in ref[4]
 
 
+def test_refused_album_is_retried_once_with_the_video(bot, monkeypatch, tmp_path):
+    f = tmp_path / "f"
+    f.write_bytes(b"x")
+    monkeypatch.setattr(notify, "storage", SimpleNamespace(fetch=lambda key, tmp: str(f)))
+    monkeypatch.setattr(notify, "_tg_video", lambda key, tmp, p=None: p)
+    monkeypatch.setattr(notify, "_bot_media", lambda media, tmp: media)
+    monkeypatch.setattr(notify, "_meta", lambda k, p: {})
+    monkeypatch.setattr(notify, "post_chat", lambda kind: (MAIN, None))
+    post = _post("sale")
+    post.post_media_keys = [("photo", "a"), ("photo", "b"), ("video", "v")]
+    base, tries = tg.call, []
+
+    def call(method, files=None, **p):
+        if method == "sendMediaGroup":
+            tries.append(len(p["media"]))
+            return None if len(tries) == 1 else [{"message_id": 5}, {"message_id": 6}, {"message_id": 7}]
+        return base(method, files, **p)
+    monkeypatch.setattr(tg, "call", call)
+    ref = notify.publish_post(post)
+    assert tries == [3, 3] and ref and "видео не вошло" not in (ref[4] or "")  # the second try, with the video, went through
+
+
 def test_post_is_an_album_then_a_text_message_with_buttons(bot, monkeypatch, tmp_path):
     """Irakli / David 12-03: Telegram's search and feed index a message's text, not an album's caption: the photos go as
     a caption-less album, the post's text + the inline buttons as its own message (the post's id), all ids kept for

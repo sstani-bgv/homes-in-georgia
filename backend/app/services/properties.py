@@ -2573,6 +2573,24 @@ def _post_ref(pub: PropertyPublication):
     return None
 
 
+def _pull_old_video(db: Session, p: Property) -> None:
+    """The gallery has no video but our live channel post may: the channel import took its photos only (2026-12-04: 308
+    published objects without a video, operators' «опять без видео»), and a repost deletes that post. The video goes
+    into the gallery first, so this and every later repost carries it. Never raises."""
+    if any(m.kind == "video" for m in media(db, p.id)):
+        return
+    from app.telegram import userbot
+    pubs = db.scalars(select(PropertyPublication).where(PropertyPublication.property_id == p.id, PropertyPublication.channel == "tg",
+                                                        PropertyPublication.status == "published").order_by(PropertyPublication.id.desc())).all()
+    for pub in pubs:
+        if (ref := _post_ref(pub)) and (key := userbot.pull_video(ref[0], ref[1], f"properties/{p.id}/{uuid.uuid4().hex}")):
+            pos = db.scalar(select(func.coalesce(func.max(PropertyMedia.position), -1)).where(PropertyMedia.property_id == p.id))
+            db.add(PropertyMedia(property_id=p.id, kind="video", path=key, position=pos + 1))
+            db.flush()
+            log.info("property %s: video %s taken from %s", p.id, key, pub.url)
+            return
+
+
 def _legacy_pub(db: Session, p: Property) -> None:
     """A post known only as properties.post_url (old base, before property_publications) gets its row, so unpost sees it."""
     if (p.post_url or "").strip() and not db.scalar(select(PropertyPublication.id).where(
@@ -2738,6 +2756,11 @@ def publish(db: Session, pid: int, actor: User, text: str | None = None, media_i
         p.post_channel = channel_kind(p)
         p.progress_key = f"publish:{p.id}"  # the card polls GET /properties/{id}/publish/progress
         _legacy_pub(db, p)  # before post_url turns into the new post's link
+        if media_ids is None:  # a picked set is the operator's choice
+            try:
+                _pull_old_video(db, p)
+            except Exception:  # noqa: BLE001
+                log.exception("property %s: old post's video not taken", p.id)
         ref = _notify("publish_post", p)
         dry_run = ref is None and not env.BOT_TOKEN and env.APP_ENV == "dev"
         if ref is None and not dry_run:

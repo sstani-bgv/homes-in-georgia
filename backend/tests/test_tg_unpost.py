@@ -97,3 +97,23 @@ def test_channel_rented_tag_rents_our_object(db, client, monkeypatch):
     assert db.get(Property, pid).status == "rented"
     worker.tick()
     assert deleted and deleted[0][1] == [109, 110, 111]
+
+
+def test_repost_takes_the_video_of_the_old_post(db, client, monkeypatch):
+    """12-04: channel-imported objects had photos only, the video lived in their channel post and the repost deleted it:
+    the video is pulled into the gallery before the repost (once), «опять без видео»."""
+    from app.models import PropertyMedia
+    from app.telegram import userbot
+    _posts(monkeypatch)
+    pulled = []
+    monkeypatch.setattr(userbot, "pull_video", lambda chat, ids, key: pulled.append((chat, list(ids))) or key + ".mp4")
+    _, nino, pid, _ = _submitted(db, client)
+    db.query(PropertyMedia).filter_by(property_id=pid, kind="video").delete()  # a channel import: photos only
+    db.commit()
+    properties.publish(db, pid, nino)
+    assert pulled == []  # no post yet
+    properties.publish(db, pid, nino)
+    assert pulled == [("@rent_tbilisi_ge", [109, 110, 111])]
+    assert db.query(PropertyMedia).filter_by(property_id=pid, kind="video").count() == 1
+    properties.publish(db, pid, nino)
+    assert len(pulled) == 1  # it has the video now

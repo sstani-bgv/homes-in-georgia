@@ -518,6 +518,47 @@ async def channel_posts(client, user, min_id=0, limit=200, photos=3, max_id=0, i
     return [p for p in out if p["text"] and (p["photos"] or ids)]
 
 
+def pull_video(chat, ids, key):
+    """Our live post's video (a post the channel import made keeps photos only) into storage under `key` through the
+    userbot (the operator account reads the channel) -> the stored key (+ extension) or None: no video, too big, no account."""
+    url = conf("USERBOT_URL").strip().rstrip("/")
+    if not url:
+        return None
+    try:
+        import httpx
+        r = httpx.post(f"{url}/pull_video", json={"chat": str(chat), "ids": [int(i) for i in ids], "key": key},
+                       headers={"X-Userbot-Token": conf("SECRET_KEY")}, timeout=600)
+        body = r.json()
+        return body.get("key") if r.status_code == 200 and body.get("ok") else None
+    except Exception as e:  # noqa: BLE001 — the publish goes on without the video
+        log.warning("userbot pull_video in %s failed: %r", chat, e)
+        return None
+
+
+PULL_VIDEO_MAX = 200 * 2**20
+
+
+async def pull_video_stored(client, chat, ids, key):
+    """Telethon side of pull_video(): the first video of the message (or of its album, same grouped_id within ±9 ids)
+    -> storage key + its extension, or None."""
+    import tempfile
+
+    from app import storage
+    ent = await client.get_input_entity(int(chat) if chat.lstrip("-").isdigit() else chat.lstrip("@"))
+    ids = [int(i) for i in ids]
+    near = [m for m in await client.get_messages(ent, ids=sorted({i + d for i in ids for d in range(-9, 10) if i + d > 0})) if m]
+    groups = {m.grouped_id for m in near if m.id in ids and m.grouped_id}
+    for m in near:
+        if (m.id in ids or (m.grouped_id and m.grouped_id in groups)) and m.video and (m.file.size or 0) <= PULL_VIDEO_MAX:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = await client.download_media(m, file=os.path.join(tmp, "v"))
+                key += (m.file.ext or ".mp4").lower()
+                with open(path, "rb") as fh:
+                    await asyncio.to_thread(storage.put, key, fh.read())
+            return key
+    return None
+
+
 async def delete_messages(client, chat, ids, album=False):
     """Telethon side of delete(): «@name» / «-100…» -> the ids deleted (album: + the same grouped_id within ±9 ids)."""
     ent = await client.get_input_entity(int(chat) if chat.lstrip("-").isdigit() else chat.lstrip("@"))
@@ -642,7 +683,7 @@ def serve_http(client, loop, port):
 
         def do_POST(self):
             reply = self.reply
-            paths = ("/login", "/phone", "/code", "/password", "/logout", "/channel", "/exists") + (() if reader() else ("/send", "/delete", "/photo", "/media"))
+            paths = ("/login", "/phone", "/code", "/password", "/logout", "/channel", "/exists") + (() if reader() else ("/send", "/delete", "/photo", "/media", "/pull_video"))
             if self.path not in paths or not self.allowed():
                 return reply(403, {"ok": False})
             p = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
@@ -695,6 +736,13 @@ def serve_http(client, loop, port):
                     return reply(200, {"ok": True, "message_id": mid})
                 except Exception as e:  # noqa: BLE001
                     log.warning("userbot /media failed: %r", e)
+                    return reply(502, {"ok": False, "error": repr(e)})
+            if self.path == "/pull_video":  # {chat, ids, key}: the post's video into storage (properties._pull_old_video)
+                try:
+                    k = asyncio.run_coroutine_threadsafe(pull_video_stored(c, p["chat"], p["ids"], p["key"]), loop).result(580)
+                    return reply(200, {"ok": True, "key": k})
+                except Exception as e:  # noqa: BLE001
+                    log.warning("userbot /pull_video failed: %r", e)
                     return reply(502, {"ok": False, "error": repr(e)})
             if self.path == "/delete":
                 try:

@@ -1224,7 +1224,9 @@ def post_html(text, pid=None):
     return out.replace("📍APARTMENTS ON MAP📍", f'📍<b><a href="{html.escape(hge_map_url(pid))}">APARTMENTS ON MAP</a></b>📍')
 
 
-PHOTO_PX = 2560  # Telegram: a photo's width + height at most 10000 and 10 MB (a 48 MP iPhone original is 8064x6048)
+PHOTO_PX = 1920  # Telegram: a photo's width + height at most 10000 and 10 MB (a 48 MP iPhone original is 8064x6048); 2560 px / 1-1.7 MB
+# each made the album request ~15 MB heavier, and heavy albums were refused (12-04 #15820): 1920 px is plenty for a phone screen
+PHOTO_Q = 85
 
 
 def watermarked(path, tmp):
@@ -1244,7 +1246,7 @@ def watermarked(path, tmp):
             mark = wm.convert("RGBA").resize(im.size)
             mark.putalpha(mark.getchannel("A").point(lambda a: a * 2 // 5))
             out = os.path.join(tmp, "wm_" + os.path.basename(path) + ".jpg")
-            Image.alpha_composite(im, mark).convert("RGB").save(out, "JPEG", quality=92)
+            Image.alpha_composite(im, mark).convert("RGB").save(out, "JPEG", quality=PHOTO_Q)
             return out
     except Exception:  # noqa: BLE001
         log.warning("watermark failed for %s", path, exc_info=True)
@@ -1444,6 +1446,8 @@ def publish_post(prop):
         # (map, contact) sit on the text message — an album can't carry them. Fallbacks: no video, no media.
         if media:
             res = send_group(chat, album_topic, ready)
+            if not res and any(k == "video" for k, _ in ready):  # a refused heavy album often goes through the second time
+                res = send_group(chat, album_topic, ready)
             if not res:  # 2026-11-28 #15720: «Message was not sent» sank the whole publish; one bad file must not
                 warning = _join(warning, "Telegram не принял альбом целиком")
                 plain = [x for x in ready if x[0] != "video"]
