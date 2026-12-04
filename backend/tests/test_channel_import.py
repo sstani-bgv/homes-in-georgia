@@ -185,3 +185,18 @@ def test_a_hand_edited_sale_post_price_reaches_the_object(db, monkeypatch):
     assert (float(p.price), p.post_fields["sale_price"]) == (225000, 225000)
     assert db.query(Event).filter_by(action="price_from_post", entity_id=str(p.id)).count() == 1
     assert CI.run(db, CI.SALE_CHANNEL) == {"located": 0}
+
+
+def test_import_and_relink_take_the_posts_video(db, monkeypatch):
+    """12-04 Sergi: channel-born objects had no video in the CRM (photos only), the repost then deleted the post's video."""
+    from app.telegram import userbot
+    pulled = []
+    monkeypatch.setattr(userbot, "pull_video", lambda chat, ids, key: pulled.append((chat, list(ids))) or key + ".mp4")
+    _fake(monkeypatch, [_post(600)])
+    assert CI.run(db)["created"] == 1
+    p = db.query(Property).one()
+    assert pulled == [("@rent_tbilisi_ge", [600])]
+    assert db.query(PropertyMedia).filter_by(property_id=p.id, kind="video").count() == 1
+    _fake(monkeypatch, [_post(600), _post(601)])
+    CI.run(db)  # the same flat posted again by hand: relinked, the gallery already has its video
+    assert len(pulled) == 1 and db.query(Property).count() == 1

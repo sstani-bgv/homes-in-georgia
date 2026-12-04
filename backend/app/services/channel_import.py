@@ -198,6 +198,16 @@ def _photos(db: Session, p: Property, photos: list[dict]) -> None:
         db.add(PropertyMedia(property_id=p.id, kind="photo", path=key, position=n, dhash=photo_hash(data)))
 
 
+def _video(db: Session, p: Property) -> None:
+    """The post's video into the gallery (2026-12-04: «ни у одного объекта нет видео у Серги»: the import took photos only, so
+    every channel-born object had no video in the CRM and its next repost deleted the only copy). Never raises."""
+    from app.services import properties as P
+    try:
+        P._pull_old_video(db, p)  # ponytail: inline, a slow download holds the import; a job if it ever matters
+    except Exception:  # noqa: BLE001 — no video is no reason to lose the object
+        log.exception("property %s: post video not taken", p.id)
+
+
 def _same_by_photos(db: Session, p: Property) -> Property | None:
     """An object on the site (or one post_sync archived) that «Похожие» calls the same flat (shared photos, the house)."""
     from app.services import similar
@@ -234,6 +244,8 @@ def _relink(db: Session, p: Property, url: str, msg: int, price, text: str) -> N
     if p.status == "published":
         p.site_hidden = False
     P.record_publication(db, p, "tg", url, str(msg))
+    if p.status == "published":
+        _video(db, p)
     log_event(db, "property", p.id, "channel_repost", None, label="пост в канале", post_url=url, old_post_url=old)
     _exclusive(db, p, text)
 
@@ -286,6 +298,7 @@ def import_post(db: Session, channel: str, post: dict) -> str:
         db.commit()
         return "relinked"
     P.record_publication(db, p, "tg", url, str(msg))
+    _video(db, p)
     log_event(db, "property", p.id, "imported_from_channel", None, label="пост в канале", post_url=url)
     _exclusive(db, p, text)
     db.commit()
