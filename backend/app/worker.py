@@ -340,6 +340,21 @@ def dup_recheck(db: Session, job: Job):
     return (r or {}).get("gate") or "stale"
 
 
+@handler("contract_promise")
+def contract_promise(db: Session, job: Job):
+    """David 12-04: 24 h after «подгружу в течение суток» — no signed contract (PDF / scan) yet → remind the object's
+    agent (the card shows «просрочен» to the operator). Nothing is blocked or unpublished."""
+    from app.services import properties as P
+    p = db.get(Property, _ref_id(job))
+    w = P.no_esign(db, p.id) if p else None
+    if not p or P.contract(db, p.id) or w is None or w.status == "rejected" or (w.payload or {}).get("media_id"):
+        return "stale"
+    log_event(db, "property", p.id, "contract_promise_overdue", None, request_id=w.id)
+    notify.prop_event(p, "⏰ <b>Обещанный договор не загружен</b>", None, None, False,
+                      "Вы обещали подгрузить подписанный эксклюзивный договор в течение суток. Загрузите PDF или скан в карточке.")
+    return "reminded"
+
+
 @handler("tg_video")
 def tg_video(db: Session, job: Job):
     """A video just uploaded (ref = its storage key) -> its Telegram-ready copy, so publishing does not run ffmpeg."""

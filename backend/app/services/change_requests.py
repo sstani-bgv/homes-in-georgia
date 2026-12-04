@@ -3,12 +3,14 @@ archiving or an owner transfer is not applied but queued here; the operator sees
 approves (the change goes through the usual service functions, logged as the operator) or rejects with a comment.
 payload: {field: {"old": …, "new": …}} plus plain ids the kind needs (owner_id for transfer_owner)."""
 import logging
+from datetime import timedelta
 from html import escape
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import ChangeRequest, Owner, Property, PropertyMedia, User, at_least, is_field
+from app.services import jobs
 from app.services import properties as P
 from app.services.common import get_or_404, log_event, notify_later, now
 from app.services.errors import DomainError, forbidden
@@ -117,6 +119,10 @@ def users_svc_tag(db: Session, uid: int | None) -> str:
     return users_svc.tag_of(db.get(User, uid)) if uid else "—"
 
 
+PROMISE = "подгружу в течение суток"  # the 4th «без электронной подписи» reason (frontend NO_ESIGN_PRESETS)
+PROMISE_WAIT = timedelta(hours=24)
+
+
 def request_no_esign(db: Session, pid: int, reason: str | None, actor: User,
                      scan: tuple[str, bytes] | None = None) -> ChangeRequest:
     """«Без электронной подписи»: the owner can't sign by the link (abroad, no smartphone, signed on paper) → a request
@@ -137,7 +143,12 @@ def request_no_esign(db: Session, pid: int, reason: str | None, actor: User,
     m = P._store_owner_doc(db, p, P.PAPER_CONTRACT, *scan, actor.id) if scan and scan[1] else None
     if m is not None:
         db.flush()
-    cr = create(db, "property", p.id, "no_esign", {"media_id": m.id if m else None}, actor, reason[:500])
+    pl = {"media_id": m.id if m else None}
+    if reason.lower() == PROMISE:  # David 12-04: «подгружу в течение суток» → a reminder to the agent in 24 h (worker contract_promise)
+        pl["promise_due"] = (now() + PROMISE_WAIT).isoformat()
+    cr = create(db, "property", p.id, "no_esign", pl, actor, reason[:500])
+    if "promise_due" in pl:
+        jobs.schedule(db, "contract_promise", p.id, now() + PROMISE_WAIT, {"request_id": cr.id})
     P.schedule_dup_scan(db, p, "no_esign")  # §12 (David 11-19): no duplicates → approved by itself (similar.no_esign_gate)
     db.commit()
     P._notify("change_request_new", cr)

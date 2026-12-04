@@ -1332,7 +1332,7 @@ function ExclusiveCard({ p }: { p: Property }) {
   );
 }
 
-const NO_ESIGN_PRESETS = ['собственник за границей', 'не пользуется телефоном', 'подписал на бумаге'];
+const NO_ESIGN_PRESETS = ['собственник за границей', 'не пользуется телефоном', 'подписал на бумаге', 'подгружу в течение суток'];
 
 /** «Без электронной подписи» (Irakli 11-18): the owner can't sign by the link → the agent asks the operator, with a
  * reason and optionally a scan / photo of a paper contract. Approved = the contract step is done (backend
@@ -1359,6 +1359,8 @@ function NoEsign({ p, canEdit }: { p: Property; canEdit: boolean }) {
         <span className="muted">{t('Причина:')} {w.reason} · {t('запросил {who}', { who: who(w.requested_by) })}</span>{scan}</span></div>}
       {w?.status === 'pending' && <div className="alert alert-info"><span><Clock size={14} /> {t('Без электронной подписи: ждёт решения оператора')}<br />
         <span className="muted">{t('Причина:')} {w.reason} · {who(w.requested_by)} · {fmtDateTime(w.created_at)}</span>{scan}</span></div>}
+      {w?.promise_due && w.status !== 'rejected' && <div className={`alert ${new Date(w.promise_due) < new Date() ? 'alert-warn' : 'alert-info'}`}><Clock size={14} /> {new Date(w.promise_due) < new Date()
+        ? t('Договор просрочен: обещан до {at}', { at: fmtDateTime(w.promise_due) }) : t('Договор обещан до {at}', { at: fmtDateTime(w.promise_due) })}</div>}
       {w?.status === 'pending' && !w.dups && <div className="muted" style={{ fontSize: 12 }}>{t('Ищем дубли: если их нет, эксклюзив подтвердится сам')}</div>}
       {w?.status !== 'rejected' && w?.dups?.state !== 'clear' && <DupsGate d={w?.dups} />}
       {w?.status === 'rejected' && <div className="alert alert-warn"><span>{t('Оператор отклонил «без электронной подписи»')}{w.decided_by ? ` (${who(w.decided_by)})` : ''}: <b>{w.comment || '—'}</b></span></div>}

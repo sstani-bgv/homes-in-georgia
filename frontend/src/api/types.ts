@@ -203,7 +203,7 @@ export interface Property {
   /** «Без электронной подписи» (Irakli 11-18): the latest request to the operator; approved = the contract step done */
   no_esign?: { id: number; status: 'pending' | 'approved' | 'rejected'; reason: string | null; created_at: string;
     requested_by: { id: number | null; name: string | null }; decided_by: { id: number; name: string | null } | null;
-    decided_at: string | null; comment: string | null; scan_url: string | null; dups?: DupsGate | null } | null;
+    decided_at: string | null; comment: string | null; scan_url: string | null; promise_due?: string | null; dups?: DupsGate | null } | null;
   /** the exclusive's last duplicate search (backend similar.scan_exclusive): pending while the worker hasn't run it */
   duplicate_scan?: { n?: number; pending?: boolean; at?: string; trigger?: string;
     strong?: { key: string; where: string; property_id: number | null; listing_id: string | null; url: string | null; address: string | null; reasons: string[] }[] } | null;

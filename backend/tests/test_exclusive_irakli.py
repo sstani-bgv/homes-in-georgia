@@ -176,3 +176,34 @@ def test_no_esign_rejected_returns_the_step_with_the_comment(db, client, sent):
     assert client.post(url, data={"reason": "подписал на бумаге"}, headers=auth(ag)).json()["no_esign"]["status"] == "pending"
     properties.upload_contract(db, p.id, "c.pdf", PDF, ag)
     assert client.post(url, data={"reason": "x"}, headers=auth(ag)).json()["code"] == "already_signed"
+
+
+def test_no_esign_promise_reminds_the_agent_after_24h_only_without_contract(db, client, sent):
+    """David 12-04: «подгружу в течение суток» is a normal no-esign reason; 24 h later no contract → reminder to the agent."""
+    from datetime import timedelta
+
+    ag = make_user(db, "agent", "Гиорги")
+    nino = make_user(db, "operator", "Нино")
+    url = lambda pid: f"/api/properties/{pid}/exclusive-no-esign"  # noqa: E731
+    due = lambda pid: db.query(Job).filter_by(kind="contract_promise", ref=str(pid)).one()  # noqa: E731
+
+    p = _ready(db, ag, "ss1", address="Пекини 1")
+    p.is_exclusive = True
+    db.commit()
+    w = client.post(url(p.id), data={"reason": "подгружу в течение суток"}, headers=auth(ag)).json()["no_esign"]
+    assert w["status"] == "pending" and w["promise_due"]
+    job = due(p.id)
+    job.due_at = job.due_at - timedelta(hours=25)
+    db.commit()
+    assert worker.run_job(db, job) == "reminded"
+    assert [a[1] for a in sent.of("prop_event")] and "не загружен" in sent.of("prop_event")[0][1]
+
+    # the contract is uploaded in time: nothing is sent
+    q = _ready(db, ag, "ss2", address="Пекини 2")
+    q.is_exclusive = True
+    db.commit()
+    client.post(url(q.id), data={"reason": "подгружу в течение суток"}, headers=auth(ag))
+    client.post(f"/api/properties/{q.id}/exclusive-contract", files={"file": ("c.pdf", PDF, "application/pdf")}, headers=auth(ag))
+    n = len(sent.of("prop_event"))
+    assert worker.run_job(db, due(q.id)) == "stale" and len(sent.of("prop_event")) == n
+    assert properties.out(db, q, ag, full=True)["no_esign"] is None  # the promise is cleared
