@@ -588,6 +588,7 @@ function PostGeneratorStep({ p, canEdit }: { p: Property; canEdit: boolean }) {
 
       {canEdit && (
         <>
+          {(p.missing_owner_docs || []).length > 0 && <div className="alert alert-info" style={{ display: 'block' }}>{t('Не забудьте загрузить документы собственника:')} <b>{(p.missing_owner_docs || []).join(', ')}</b></div>}
           {missing.length > 0 && !dirty && <div className="alert alert-warn" style={{ display: 'block' }}>{t('Чтобы отправить, заполните:')} <b>{missing.join(', ')}</b></div>}
           {fewPhotos(media) && <div className="alert alert-warn" style={{ display: 'block' }}>{fewPhotos(media)}</div>}
           <Button size="lg" variant="ok" disabled={!!fewPhotos(media) || missing.length > 0 || dirty} loading={submit.isPending}

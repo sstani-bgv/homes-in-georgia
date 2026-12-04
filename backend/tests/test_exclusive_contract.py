@@ -37,10 +37,11 @@ def test_exclusive_submit_needs_contract_pdf(db):
     # the PDF is not a post file: not in the card's media, the album, nor pickable for publishing
     assert [m["kind"] for m in d["media"]] == ["photo"]
     assert c.id not in {m.id for m in properties.media(db, p.id)}
-    assert _code(db, p.id, ag)[0] == "no_owner_docs"  # the passport and the registry extract too
+    assert _code(db, p.id, ag)[0] == "ok"  # David 12-04: the passport / extract never block sending
+    assert len(d["missing_owner_docs"]) == 2 and not set(d["missing_owner_docs"]) & set(d["missing"])
     properties.upload_owner_doc(db, p.id, "owner_id_doc", "id.jpg", JPG, ag)
     properties.upload_owner_doc(db, p.id, "registry_extract", "ex.pdf", PDF, ag)
-    assert _code(db, p.id, ag)[0] == "ok"
+    assert properties.out(db, p, ag, full=True)["missing_owner_docs"] == []
 
     op = make_user(db, "operator")
     p.is_exclusive = False  # skip the «exclusive still on ss» publish block (this test listing is an ss ad)
@@ -113,7 +114,7 @@ def test_owner_docs_are_private(db, client):
     m = properties.upload_owner_doc(db, p.id, "owner_id_doc", "id.jpg", JPG, ag)
     assert m.path.startswith("private/") and m.id not in {x.id for x in properties.media(db, p.id)}
     d = properties.out(db, p, ag, full=True)
-    assert d["owner_docs"]["owner_id_doc"]["id"] == m.id and "выписка из Публичного реестра (PDF)" in d["missing"]
+    assert d["owner_docs"]["owner_id_doc"]["id"] == m.id and d["missing_owner_docs"] == ["выписка из Публичного реестра (PDF)"]
     assert all(x["kind"] in ("photo", "video") for x in d["media"])
     assert properties.out(db, p, other, full=True)["owner_docs"] == {}
     assert properties.out(db, p, other)["media_count"] == len(properties.media(db, p.id))  # the passport isn't counted

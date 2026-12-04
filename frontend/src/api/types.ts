@@ -207,6 +207,7 @@ export interface Property {
   /** the exclusive's last duplicate search (backend similar.scan_exclusive): pending while the worker hasn't run it */
   duplicate_scan?: { n?: number; pending?: boolean; at?: string; trigger?: string;
     strong?: { key: string; where: string; property_id: number | null; listing_id: string | null; url: string | null; address: string | null; reasons: string[] }[] } | null;
+  missing_owner_docs?: string[]; // exclusive: passport / extract still to upload (reminder, not a blocker)
   missing?: string[]; // what still blocks «Отправить оператору» (backend properties.missing_fields)
   photo_rooms?: string[]; // Управление → Настройки: the room tags offered under a photo
   room_picker?: boolean; // Управление → Настройки: the per-photo room tag (optional) is shown

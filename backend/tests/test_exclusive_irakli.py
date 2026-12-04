@@ -133,7 +133,7 @@ def test_no_esign_request_approved_by_operator_counts_as_the_contract(db, client
     w = card["no_esign"]
     assert (w["status"], w["decided_by"]["name"]) == ("approved", "Нино") and w["decided_at"]
     assert "эксклюзивный договор (PDF)" not in card["missing"] and card["exclusive_contract"] is None
-    assert _code(db, p.id, ag)[0] == "no_owner_docs"  # past the contract step; the documents are still asked for
+    assert _code(db, p.id, ag)[0] == "ok"  # the owner documents are only a reminder
     ev = db.query(Event).filter_by(entity="property", entity_id=str(p.id), action="exclusive_contract_waived").one()
     assert ev.actor_id == nino.id and ev.data["reason"] == "собственник за границей"
     assert jobs.pending(db, "dup_scan", p.id)  # the contract step done → the duplicate search
@@ -225,7 +225,7 @@ def test_operator_approves_while_dups_wait_and_the_contract_step_counts(db, clie
     card = client.get(f"/api/properties/{p.id}", headers=auth(ag)).json()
     assert "эксклюзивный договор (PDF)" not in card["missing"] and card["no_esign"]["status"] == "approved"
     db.expire_all()
-    assert _code(db, p.id, ag)[0] == "no_owner_docs"  # the owner documents are their own rule; the contract no longer blocks
+    assert _code(db, p.id, ag)[0] == "ok"  # the contract no longer blocks; owner docs never do
 
 
 def test_owner_can_still_esign_after_no_esign_promise(db, client, sent):

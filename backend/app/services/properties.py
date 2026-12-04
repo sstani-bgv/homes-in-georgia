@@ -95,11 +95,12 @@ def _require_owner(p: Property, actor: User):
     raise forbidden("object is taken by another agent")
 
 
-def _require_media_editable(p: Property, actor: User, live: bool = False):
+def _require_media_editable(p: Property, actor: User, live: bool = False, docs: bool = False):
     """live: photo/video of a published object stay open to its agent (Irakli / David 12-03: add, replace, delete);
-    the checklist, contract and owner docs keep the early-steps rule."""
+    the checklist keeps the early-steps rule. docs: the contract / owner documents can be attached later, while
+    in review too (David 12-04: «подгружу в течение суток»)."""
     _require_owner(p, actor)
-    if not at_least(actor, "operator") and p.status not in AGENT_MEDIA_STATUSES + (("published",) if live else ()):
+    if not at_least(actor, "operator") and p.status not in AGENT_MEDIA_STATUSES + (("published",) if live or docs else ()) + (("review",) if docs else ()):
         raise DomainError("submitted", "the object is with the operator: media and checklist are read-only", 409)
 
 
@@ -1614,7 +1615,7 @@ def upload_owner_doc(db: Session, pid: int, kind: str, name: str, content: bytes
     if kind not in OWNER_DOCS:
         raise DomainError("not_found", "unknown document kind")
     p = _prop(db, pid, lock=True)
-    _require_media_editable(p, actor)
+    _require_media_editable(p, actor, docs=True)
     _require_status(p, *AGENT_MEDIA_STATUSES, "review", "published")
     m = _store_owner_doc(db, p, kind, name, content, actor.id)
     log_event(db, "property", p.id, f"{kind}_uploaded", actor)
@@ -1628,7 +1629,7 @@ def owner_docs(db: Session, pid: int) -> dict[str, PropertyMedia]:
 
 
 def missing_owner_docs(db: Session, p: Property) -> list[str]:
-    """Exclusive objects: the owner's documents «Отправить оператору» still waits for."""
+    """Exclusive objects: the owner's documents still to upload (a reminder; they do not block «Отправить оператору»)."""
     if not p.is_exclusive:
         return []
     have = owner_docs(db, p.id)
@@ -1638,7 +1639,7 @@ def missing_owner_docs(db: Session, p: Property) -> list[str]:
 def upload_contract(db: Session, pid: int, name: str, content: bytes, actor: User) -> PropertyMedia:
     """The agent uploads a contract signed on paper / elsewhere; replaces the previous one. Needed by submit_for_review."""
     p = _prop(db, pid, lock=True)
-    _require_media_editable(p, actor)
+    _require_media_editable(p, actor, docs=True)
     _require_status(p, *AGENT_MEDIA_STATUSES, "review", "published")
     m = _store_contract(db, p, content, actor.id, scan=True)  # David 12-04: a photo / scan of the paper contract too
     log_event(db, "property", p.id, "exclusive_contract_uploaded", actor)
@@ -1978,8 +1979,6 @@ def submit_for_review(db: Session, pid: int, agent: User, other_flat: bool = Fal
     require_min_photos(db, p)
     if p.is_exclusive and not contract_done(db, p):
         raise DomainError("no_exclusive_contract", "Эксклюзив: загрузите подписанный собственником эксклюзивный договор (PDF)")
-    if docs := missing_owner_docs(db, p):
-        raise DomainError("no_owner_docs", "Эксклюзив: загрузите " + ", ".join(docs))
     if missing := missing_fields(p):
         raise DomainError("missing_fields", "Заполните перед отправкой: " + ", ".join(missing))
     if other := _same_object(db, p):
@@ -3334,7 +3333,7 @@ def out(db: Session, p: Property, user: User, full: bool = False, cache: dict | 
         if scan and not can_see_owner(p, user):  # ad links lead to the owner's phone
             scan["strong"] = [{**x, "url": None} for x in scan.get("strong") or []]
         d["duplicate_scan"] = scan
-        d["missing"] += missing_owner_docs(db, p)
+        d["missing_owner_docs"] = missing_owner_docs(db, p)  # David 12-04: a reminder, never blocks sending / publishing
         # the passport and the extract: only staff and the object's agent (the files themselves: api media_file)
         d["owner_docs"] = {k: {"id": m.id, "url": f"/api/media/{m.path}", "created_at": m.created_at}
                            for k, m in owner_docs(db, p.id).items()} if p.is_exclusive and can_see_owner(p, user) else {}
