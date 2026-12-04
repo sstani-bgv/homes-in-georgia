@@ -24,9 +24,11 @@ def test_exclusive_submit_needs_contract_pdf(db):
     assert _code(db, p.id, ag)[0] == "no_exclusive_contract"
 
     with pytest.raises(DomainError) as e:
-        properties.upload_contract(db, p.id, "c.pdf", b"\xff\xd8jpeg", ag)
+        properties.upload_contract(db, p.id, "c.pdf", b"junk", ag)
     assert e.value.code == "bad_file"
     db.rollback()
+    scan = properties.upload_contract(db, p.id, "scan.jpg", JPG, ag)  # David 12-04: a photo of the paper contract counts
+    assert scan.path.endswith(".jpg") and properties.contract(db, p.id).id == scan.id
     properties.upload_contract(db, p.id, "old.pdf", PDF, ag)
     c = properties.upload_contract(db, p.id, "c.pdf", PDF, ag)  # replaces the first one
 

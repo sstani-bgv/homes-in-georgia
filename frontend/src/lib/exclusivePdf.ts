@@ -141,8 +141,9 @@ function makePdf(jpegs: Uint8Array[], title: string) {
 }
 
 /** The signed confirmation in all three languages + the signing record → PDF bytes. */
-/** extra: more signing-record rows (the uploaded owner documents: file names only, never their content). */
-export async function buildExclusivePdf(objectId: number, d: ConfirmData, signature: HTMLCanvasElement, device: string, extra: [string, string][] = []): Promise<Uint8Array> {
+/** extra: more signing-record rows (the uploaded owner documents: file names only, never their content).
+ * signature null = the blank form for paper (David 12-04): empty owner fields to fill in by hand, a signature line, no record. */
+export async function buildExclusivePdf(objectId: number, d: ConfirmData, signature: HTMLCanvasElement | null, device: string, extra: [string, string][] = []): Promise<Uint8Array> {
   await Promise.race([
     Promise.all(['400', '700'].flatMap((w) => [document.fonts.load(`${w} 19px Montserrat`, 'Договор'), document.fonts.load(`${w} 19px "Noto Sans Georgian"`, 'ხელშეკრულება')])),
     new Promise((r) => setTimeout(r, 4000)),
@@ -160,13 +161,13 @@ export async function buildExclusivePdf(objectId: number, d: ConfirmData, signat
   });
   f.need(200);
   f.para('ხელმოწერა / Подпись / Signature', { size: 16, color: GREY, gap: 4 });
-  f.page.push({ k: 'img', x: M, y: f.y, w: 460, h: 150 });
+  if (signature) f.page.push({ k: 'img', x: M, y: f.y, w: 460, h: 150 });
   f.y += 160;
-  f.para(`${d.full_name} · ${d.date} (Tbilisi)`, { bold: true });
+  f.para(signature ? `${d.full_name} · ${d.date} (Tbilisi)` : '______________________________', { bold: true });
   f.y += 30;
-  f.need(320);
-  f.para('ხელმოწერის ოქმი / Протокол подписания / Signing record', { size: 21, bold: true, color: NAVY, gap: 10 });
-  ([
+  if (signature) f.need(320);
+  if (signature) f.para('ხელმოწერის ოქმი / Протокол подписания / Signing record', { size: 21, bold: true, color: NAVY, gap: 10 });
+  if (signature) ([
     ['ობიექტი / Объект CRM', `#${objectId}`], ['სახელი და გვარი / ФИО', d.full_name], ['პირადი ნომერი / Личный номер', d.personal_id],
     ['ტელეფონი / Телефон', d.phone], ['მისამართი / Адрес', d.address || '—'], ['საკადასტრო კოდი / Кадастровый код', d.cadastral_code || '—'],
     ...extra, ['დრო / Время (Тбилиси)', d.date], ['მოწყობილობა / Устройство', device],
@@ -181,15 +182,22 @@ export async function buildExclusivePdf(objectId: number, d: ConfirmData, signat
     ctx.textAlign = 'right'; ctx.font = font(16); ctx.fillStyle = GREY; ctx.fillText(`Объект #${objectId} · hge.ge`, W - M, 90); ctx.textAlign = 'left';
     ctx.fillStyle = NAVY; ctx.fillRect(M, 120, W - 2 * M, 3);
     items.forEach((it) => {
-      if (it.k === 'img') fit(ctx, signature, it.x, it.y, it.w, it.h);
+      if (it.k === 'img') signature && fit(ctx, signature, it.x, it.y, it.w, it.h);
       else { ctx.font = font(it.size, it.bold); ctx.fillStyle = it.color || INK; ctx.fillText(it.s, it.x, it.y); }
     });
     const fy = H - 150;
     ctx.fillStyle = LINE; ctx.fillRect(M, fy, W - 2 * M, 1.5);
-    ctx.font = font(15); ctx.fillStyle = GREY; ctx.fillText(`${d.full_name} · ${d.date}`, M, fy + 34);
-    fit(ctx, signature, M + 560, fy + 8, 200, 64);
+    ctx.font = font(15); ctx.fillStyle = GREY; ctx.fillText(signature ? `${d.full_name} · ${d.date}` : 'Rent in Tbilisi · exclusive', M, fy + 34);
+    if (signature) fit(ctx, signature, M + 560, fy + 8, 200, 64);
     ctx.textAlign = 'right'; ctx.fillText(`${i + 1} / ${pages.length}`, W - M, fy + 34); ctx.textAlign = 'left';
     return bytes(canvas.toDataURL('image/jpeg', 0.8));
   });
-  return makePdf(jpegs, `Exclusivity confirmation · object #${objectId} · ${d.full_name}`);
+  return makePdf(jpegs, `Exclusivity confirmation · object #${objectId}${signature ? ` · ${d.full_name}` : ' · blank'}`);
+}
+
+/** «Скачать бланк договора»: the same text, the object's address and cadastral code where known, the rest left blank. */
+export function buildBlankExclusivePdf(objectId: number, known: { address?: string | null; cadastral_code?: string | null }) {
+  const line = '____________________';
+  return buildExclusivePdf(objectId, { address: known.address || line, cadastral_code: known.cadastral_code || line, full_name: line,
+    personal_id: line, phone: line, date: '«___» __________ 20___' }, null, '');
 }

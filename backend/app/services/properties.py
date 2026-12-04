@@ -1554,10 +1554,14 @@ def upload_part(db: Session, pid: int, upload_id: str, name: str, offset: int, t
     return upload_media(db, pid, [(name, data)], room, actor)
 
 
-def _store_contract(db: Session, p: Property, content: bytes, uploaded_by: int | None) -> PropertyMedia:
-    """Save the PDF as the object's exclusive contract (replacing the previous one); the caller commits."""
+def _store_contract(db: Session, p: Property, content: bytes, uploaded_by: int | None, scan: bool = False) -> PropertyMedia:
+    """Save the PDF as the object's exclusive contract (replacing the previous one); the caller commits.
+    scan: the agent's upload may also be a photo of the paper contract (jpg / png / heic); the owner's e-sign is a PDF."""
+    ext = ".pdf"
     if not content.startswith(b"%PDF"):
-        raise DomainError("bad_file", "Договор — только PDF")
+        ext = ".png" if content.startswith(b"\x89PNG") else ".jpg" if content.startswith(b"\xff\xd8") else ".heic" if content[4:8] == b"ftyp" else ""
+        if not (scan and ext):
+            raise DomainError("bad_file", "Договор — только PDF")
     if len(content) > MAX_CONTRACT:
         raise DomainError("too_large", "PDF договора слишком большой")
     for old in db.scalars(select(PropertyMedia).where(PropertyMedia.property_id == p.id, PropertyMedia.kind == CONTRACT)):
@@ -1566,7 +1570,7 @@ def _store_contract(db: Session, p: Property, content: bytes, uploaded_by: int |
         except Exception:
             log.warning("could not delete %s", old.path)
         db.delete(old)
-    key = f"properties/{p.id}/{uuid.uuid4().hex}.pdf"
+    key = f"properties/{p.id}/{uuid.uuid4().hex}{ext}"
     storage.put(key, content)
     m = PropertyMedia(property_id=p.id, kind=CONTRACT, path=key, position=0, uploaded_by=uploaded_by)
     db.add(m)
@@ -1636,7 +1640,7 @@ def upload_contract(db: Session, pid: int, name: str, content: bytes, actor: Use
     p = _prop(db, pid, lock=True)
     _require_media_editable(p, actor)
     _require_status(p, *AGENT_MEDIA_STATUSES, "review", "published")
-    m = _store_contract(db, p, content, actor.id)
+    m = _store_contract(db, p, content, actor.id, scan=True)  # David 12-04: a photo / scan of the paper contract too
     log_event(db, "property", p.id, "exclusive_contract_uploaded", actor)
     schedule_dup_scan(db, p, "contract")
     db.commit()

@@ -1,5 +1,6 @@
 // Property page: stepper (C2–C4), operator review (B7a), the post generator + publish (B7b), and the full object card: gallery, parameters,
 // owner, where it is published, its ads on other sites, deals, history. Used by /objects/:id and /m/properties/:id.
+import { buildBlankExclusivePdf } from '../../lib/exclusivePdf';
 import { useActionDialog, useConfirm } from '../../components/ActionDialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -1283,6 +1284,17 @@ function ExclusiveContract({ p, canEdit, nested }: { p: Property; canEdit: boole
   const waived = !c && p.no_esign?.status === 'approved';
   const link = p.exclusive_sign_token ? `${window.location.origin}/sign/${p.exclusive_sign_token}` : '';
   const up = useMutation({ mutationFn: (file: File) => api.properties.uploadContract(p.id, file), onSuccess: (r) => { set(r); toast(t('Договор загружен')); }, onError: (e) => toast(errText(e), true) });
+  const blank = useMutation({
+    mutationFn: async () => {
+      const pdf = await buildBlankExclusivePdf(p.id, { address: p.address, cadastral_code: p.cadastral_code });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
+      a.download = `exclusive-contract-blank-${p.id}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    },
+    onError: (e) => toast(errText(e), true),
+  });
   const copy = () => (navigator.clipboard ? navigator.clipboard.writeText(link || '') : Promise.reject()).then(() => toast(t('Ссылка скопирована')), () => toast(t('Не удалось скопировать'), true));
   const share = `https://t.me/share/url?url=${encodeURIComponent(link || '')}&text=${encodeURIComponent('გთხოვთ, დაადასტუროთ ექსკლუზიური თანამშრომლობა Rent in Tbilisi-სთან და მოაწეროთ ხელი ბმულზე.\nПодтвердите, пожалуйста, эксклюзивное сотрудничество с Rent in Tbilisi и подпишите по ссылке.')}`;
   return (
@@ -1300,9 +1312,14 @@ function ExclusiveContract({ p, canEdit, nested }: { p: Property; canEdit: boole
             <a className="btn" href={share} target="_blank" rel="noreferrer"><Send size={16} />{t('Отправить собственнику')}</a>
           </div>
         </>}
-        <input ref={ref} type="file" accept="application/pdf" hidden onChange={(e) => { const fl = e.target.files?.[0]; if (fl) up.mutate(fl); e.target.value = ''; }} />
-        <Button block loading={up.isPending} onClick={() => ref.current?.click()}><Upload size={16} />{c ? t('Заменить PDF договора') : t('Или загрузить подписанный PDF')}</Button>
       </>}
+      {/* David 12-04: the signed file can be uploaded any time while there is none — also after «без электронной подписи» is confirmed */}
+      {canEdit && <div className="row row-wrap gap-sm">
+        {!c && <span className="muted">{t('Договор')}: {t('нет')}</span>}
+        <input ref={ref} type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/heic,image/heif,.heic,.heif" hidden onChange={(e) => { const fl = e.target.files?.[0]; if (fl) up.mutate(fl); e.target.value = ''; }} />
+        <Button block={!c && !waived} size={waived ? 'sm' : undefined} loading={up.isPending} onClick={() => ref.current?.click()}><Upload size={16} />{c ? t('Заменить PDF договора') : waived ? t('Загрузить подписанный договор') : t('Или загрузить подписанный PDF')}</Button>
+        {!c && <Button variant="secondary" loading={blank.isPending} onClick={() => blank.mutate()}><FileText size={16} />{t('Скачать бланк договора')}</Button>}
+      </div>}
       <OwnerDoc p={p} canEdit={canEdit} kind="registry_extract" label={t('Выписка из Публичного реестра')} accept="application/pdf,.pdf" />
       <OwnerDoc p={p} canEdit={canEdit} kind="owner_id_doc" label={t('Паспорт / ID собственника')} accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif,application/pdf,.pdf" />
     </div>
