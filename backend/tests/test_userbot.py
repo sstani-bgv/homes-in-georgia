@@ -133,7 +133,7 @@ class FakeHttp:
     def __init__(self):
         self.urls = []
 
-    def post(self, url, data=None, files=None):
+    def post(self, url, data=None, files=None, **kw):
         self.urls.append((url, data))
         chat = int(data.get("chat_id", 0))
         return type("R", (), {"json": lambda self: {"ok": True, "result": {"message_id": 1, "chat": {"id": chat}}}})()

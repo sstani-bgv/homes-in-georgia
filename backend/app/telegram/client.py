@@ -30,6 +30,7 @@ def conf(key, default=""):
     return default if v in (None, "") else str(v)
 JSON_PARAMS = {"reply_markup", "media", "entities", "caption_entities", "link_preview_options", "allowed_updates"}
 _http = None
+UPLOAD_TIMEOUT = httpx.Timeout(30, connect=10, read=180, write=180)  # 2026-12-04: a 36 MB video timed out at 30 s
 
 
 def _client():
@@ -149,7 +150,7 @@ def _call(method, files=None, **params):
                 else:
                     up[k] = f
         _pace()
-        r = _client().post(f"{url}/{method}", data=data, files=up)
+        r = _client().post(f"{url}/{method}", data=data, files=up, **({"timeout": UPLOAD_TIMEOUT} if up else {}))
     except httpx.TransportError as e:  # network, timeout: worth a retry
         log.warning("telegram %s error: %r", method, e)
         return _failed(method, params, repr(e), False)

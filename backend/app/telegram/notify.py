@@ -1316,10 +1316,10 @@ def _tg_video(key, tmp, src=None):
     the original when it already fits and is upright or ffmpeg fails. 2026-11-16: a 4K HEVC iPhone .mov took ~80 s of
     ffmpeg (decoding, not the x264 preset) inside the publish request."""
     ck = _tg_video_key(key)
-    if (not storage.is_s3() or storage.s3_has(ck)) and (p := storage.fetch(ck, tmp)):
+    if (not storage.is_s3() or storage.s3_has(ck)) and (p := storage.fetch(ck, tmp)) and _plain_h264(p):  # not a pre-12-04 non-yuv420p copy
         return p
     src = src or storage.fetch(key, tmp)
-    if not src or (os.path.getsize(src) <= TG_VIDEO_MAX and not _rotation(src)):
+    if not src or (os.path.getsize(src) <= TG_VIDEO_MAX and not _rotation(src) and _plain_h264(src)):
         return src
     out = _squeeze_video(src, tmp, TG_VIDEO_MAX)
     if not out:
@@ -1327,6 +1327,18 @@ def _tg_video(key, tmp, src=None):
     with open(out, "rb") as fh:
         storage.put(ck, fh.read())
     return out
+
+
+def _plain_h264(path):
+    """H.264 yuv420p (what Telegram's album accepts); an iPhone HEVC / 10-bit clip is not: 2026-12-04 sendMediaGroup
+    «Message was not sent» on every post with such a video."""
+    import subprocess
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt",
+                              "-of", "csv=p=0", path], capture_output=True, text=True, timeout=60).stdout.strip()
+        return out == "h264,yuv420p"
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _squeeze_video(path, tmp, max_bytes):
@@ -1340,7 +1352,7 @@ def _squeeze_video(path, tmp, max_bytes):
             raise ValueError(f"{dur:.0f} s does not fit {max_bytes // 2**20} MB")
         out = os.path.join(tmp, "v_" + os.path.basename(path) + ".mp4")
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", path, "-vf", "scale=-2:'min(720,ih)'", "-c:v", "libx264",
-                        "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k",
+                        "-pix_fmt", "yuv420p", "-preset", "veryfast", "-b:v", f"{kbps}k", "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k",
                         "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out], check=True, timeout=900,
                        preexec_fn=lambda: os.nice(10))  # the API shares the CPU
         if os.path.getsize(out) <= max_bytes:

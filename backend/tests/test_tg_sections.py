@@ -205,3 +205,25 @@ def test_post_is_an_album_then_a_text_message_with_buttons(bot, monkeypatch, tmp
     refuse_text = True
     assert notify.publish_post(post) is None
     assert calls[-1][0] == "deleteMessages" and calls[-1][1]["message_ids"] == [12, 112]
+
+
+def test_uploads_get_a_long_read_timeout_plain_calls_keep_the_short_one(monkeypatch, tmp_path):
+    """2026-12-04: a 36 MB video upload hit the 30 s ReadTimeout (video missing from the post, message id lost)."""
+    seen = []
+
+    class Resp:
+        status_code = 200
+        def json(self):
+            return {"ok": True, "result": {"message_id": 1}}
+
+    class Http:
+        def post(self, url, data=None, files=None, **kw):
+            seen.append(kw.get("timeout"))
+            return Resp()
+    monkeypatch.setattr(tg, "_client", lambda: Http())
+    monkeypatch.setattr(tg, "base", lambda: "http://x/bot1")
+    f = tmp_path / "v.mp4"
+    f.write_bytes(b"x")
+    tg._call("sendVideo", {"video": str(f)}, chat_id=1)
+    tg._call("sendMessage", chat_id=1, text="hi")
+    assert seen[0].read >= 180 and seen[1] is None
