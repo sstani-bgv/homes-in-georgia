@@ -535,6 +535,36 @@ def pull_video(chat, ids, key):
         return None
 
 
+def recent_album(chat, count, since):
+    """Did an album of `count` items land in the chat after epoch `since` although the Bot API call failed / timed out
+    (12-04 David: «album with the video, then a second album without it, then the text»)? -> its message ids, [] if no
+    such album, None if the userbot can't tell (not configured / not logged in / error)."""
+    url = conf("USERBOT_URL").strip().rstrip("/")
+    if not url:
+        return None
+    try:
+        import httpx
+        r = httpx.post(f"{url}/recent_album", json={"chat": str(chat), "count": int(count), "since": float(since)},
+                       headers={"X-Userbot-Token": conf("SECRET_KEY")}, timeout=40)
+        body = r.json()
+        return body.get("ids") if r.status_code == 200 and body.get("ok") else None
+    except Exception as e:  # noqa: BLE001
+        log.warning("userbot recent_album in %s failed: %r", chat, e)
+        return None
+
+
+async def find_recent_album(client, chat, count, since):
+    """Telethon side of recent_album(): the newest media group of exactly `count` messages dated after `since`."""
+    ent = await client.get_input_entity(int(chat) if chat.lstrip("-").isdigit() else chat.lstrip("@"))
+    groups = {}
+    async for m in client.iter_messages(ent, limit=60):
+        if m.date.timestamp() < since - 5:
+            break
+        if m.grouped_id:
+            groups.setdefault(m.grouped_id, []).append(m.id)
+    return next((sorted(v) for v in groups.values() if len(v) == count), [])
+
+
 PULL_VIDEO_MAX = 200 * 2**20
 
 
@@ -683,7 +713,7 @@ def serve_http(client, loop, port):
 
         def do_POST(self):
             reply = self.reply
-            paths = ("/login", "/phone", "/code", "/password", "/logout", "/channel", "/exists") + (() if reader() else ("/send", "/delete", "/photo", "/media", "/pull_video"))
+            paths = ("/login", "/phone", "/code", "/password", "/logout", "/channel", "/exists") + (() if reader() else ("/send", "/delete", "/photo", "/media", "/pull_video", "/recent_album"))
             if self.path not in paths or not self.allowed():
                 return reply(403, {"ok": False})
             p = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
@@ -736,6 +766,13 @@ def serve_http(client, loop, port):
                     return reply(200, {"ok": True, "message_id": mid})
                 except Exception as e:  # noqa: BLE001
                     log.warning("userbot /media failed: %r", e)
+                    return reply(502, {"ok": False, "error": repr(e)})
+            if self.path == "/recent_album":  # {chat, count, since}: notify.send_album's «did it land after all»
+                try:
+                    ids = asyncio.run_coroutine_threadsafe(find_recent_album(c, p["chat"], p["count"], p["since"]), loop).result(35)
+                    return reply(200, {"ok": True, "ids": ids})
+                except Exception as e:  # noqa: BLE001
+                    log.warning("userbot /recent_album failed: %r", e)
                     return reply(502, {"ok": False, "error": repr(e)})
             if self.path == "/pull_video":  # {chat, ids, key}: the post's video into storage (properties._pull_old_video)
                 try:

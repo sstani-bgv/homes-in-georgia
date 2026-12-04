@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import tempfile
+import time
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -1391,6 +1392,29 @@ def send_group(chat, thread, media, caption=None):
     return tg.call("sendMediaGroup", files=files, chat_id=chat, message_thread_id=thread, media=items)
 
 
+LANDED_WAIT = 60  # s: how long a failed / timed-out album is looked for in the channel before anything is sent again
+
+
+def send_album(chat, thread, media):
+    """send_group, but a failure is not believed at once: Telegram often posts the album and still answers an error or
+    the request times out (12-04 David: «a group of 10 with the video, then a second group without it, then the text»).
+    The operator account looks for an album of that size posted since the call began (up to LANDED_WAIT s) and its ids
+    are taken as the result; nothing there (or the account can't tell) -> None, the caller may try again."""
+    t0 = time.time()
+    res = send_group(chat, thread, media)
+    if res or len(media) < 2:
+        return res
+    for _ in range(max(1, LANDED_WAIT // 10)):
+        ids = userbot.recent_album(chat, len(media), t0)
+        if ids:
+            log.warning("album to %s: Telegram answered an error but the album landed: %s", chat, ids)
+            return [{"message_id": i} for i in ids]
+        if ids is None:  # no way to look
+            return None
+        time.sleep(10)
+    return None
+
+
 def send_rich(chat, thread, prop, media):
     """The post as one rich message (sendRichMessage): the files go as its media, the slideshow links them by id.
     The video is the LAST slide (Irakli 11-30: «видео первым не надо, последним, но оно обязательно должно быть»);
@@ -1445,13 +1469,13 @@ def publish_post(prop):
         # index a message's text (hashtags, price), not an album's caption (Irakli / David 12-03); the inline buttons
         # (map, contact) sit on the text message — an album can't carry them. Fallbacks: no video, no media.
         if media:
-            res = send_group(chat, album_topic, ready)
+            res = send_album(chat, album_topic, ready)
             if not res and any(k == "video" for k, _ in ready):  # a refused heavy album often goes through the second time
-                res = send_group(chat, album_topic, ready)
+                res = send_album(chat, album_topic, ready)  # (only now that the first one is known not to be in the channel)
             if not res:  # 2026-11-28 #15720: «Message was not sent» sank the whole publish; one bad file must not
                 warning = _join(warning, "Telegram не принял альбом целиком")
                 plain = [x for x in ready if x[0] != "video"]
-                res = send_group(chat, album_topic, plain) if plain != ready else None  # without the video, no lone video later:
+                res = send_album(chat, album_topic, plain) if plain != ready else None  # without the video, no lone video later:
                 if res:  # it would land apart from the post (12-04 #15923: album, a stranger's post, the video, the text)
                     warning = _join(warning, "видео не вошло в пост")
                 else:  # no media at all: the text post still goes
