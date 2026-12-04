@@ -39,6 +39,22 @@ def contract_send(body: ContractFileIn, user: User = Depends(current_user)):
     return {"ok": True}
 
 
+@router.post("/contracts/send-pdf", dependencies=[READ])
+async def contract_send_pdf(file: UploadFile = File(...), user: User = Depends(current_user)):
+    """Mini App: a PDF built in the browser (the exclusive-contract blank) goes to the agent's own chat with the bot:
+    the Telegram webview can neither download nor close a blob PDF."""
+    if not user.tg_id:
+        raise DomainError("no_telegram", "Telegram не привязан к аккаунту: откройте CRM из бота", 409)
+    data = await file.read()
+    if not data.startswith(b"%PDF") or len(data) > 10_000_000:
+        raise DomainError("bad_file", "Нужен PDF до 10 МБ", 400)
+    name = re.sub(r"[^\w.-]+", "_", file.filename or "").strip("._")[:120] or "document.pdf"
+    if tg.call("sendDocument", files={"document": (name, data, "application/pdf")}, chat_id=user.tg_id,
+               caption="Бланк договора: распечатайте, заполните и подпишите") is None:
+        raise DomainError("send_failed", "Telegram не принял файл, попробуйте ещё раз", 502)
+    return {"ok": True}
+
+
 # ---- stored contracts (services/contracts.py): list, PDF, lifecycle, share link
 
 class DraftIn(BaseModel):

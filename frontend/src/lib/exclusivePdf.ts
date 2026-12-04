@@ -195,9 +195,72 @@ export async function buildExclusivePdf(objectId: number, d: ConfirmData, signat
   return makePdf(jpegs, `Exclusivity confirmation · object #${objectId}${signature ? ` · ${d.full_name}` : ' · blank'}`);
 }
 
-/** «Скачать бланк договора»: the same text, the object's address and cadastral code where known, the rest left blank. */
-export function buildBlankExclusivePdf(objectId: number, known: { address?: string | null; cadastral_code?: string | null }) {
-  const line = '____________________';
-  return buildExclusivePdf(objectId, { address: known.address || line, cadastral_code: known.cadastral_code || line, full_name: line,
-    personal_id: line, phone: line, date: '«___» __________ 20___' }, null, '');
+const BLANK_LEAD: Record<Lang, string> = {
+  ka: 'მე, ზემოთ მითითებული პირი, ვადასტურებ, რომ:',
+  ru: 'Я, лицо, указанное выше, подтверждаю, что:',
+  en: 'I, the person named above, hereby confirm that:',
+};
+
+/** «Скачать бланк договора»: ONE A4 page (David 12-04). Each field once with a ka / ru / en label, known values prefilled,
+ * the rest left to write by hand; the confirmation text stays in three languages, compact. Same legal text as confirmText. */
+export async function buildBlankExclusivePdf(objectId: number, known: { address?: string | null; cadastral_code?: string | null }): Promise<Uint8Array> {
+  await Promise.race([
+    Promise.all(['400', '700'].flatMap((w) => [document.fonts.load(`${w} 19px Montserrat`, 'Договор'), document.fonts.load(`${w} 19px "Noto Sans Georgian"`, 'ხელშეკრულება')])),
+    new Promise((r) => setTimeout(r, 4000)),
+  ]).catch(() => undefined);
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = 'alphabetic';
+  const text = (s: string, x: number, y: number, size: number, bold?: boolean, color = INK) => { ctx.font = font(size, bold); ctx.fillStyle = color; ctx.fillText(s, x, y); };
+  text('Homes in Georgia · Rent in Tbilisi', M, 90, 22, true, NAVY);
+  ctx.textAlign = 'right'; text(`Объект #${objectId} · hge.ge`, W - M, 90, 16, false, GREY); ctx.textAlign = 'left';
+  ctx.fillStyle = NAVY; ctx.fillRect(M, 120, W - 2 * M, 3);
+
+  let y = 170;
+  text('ექსკლუზიურობის დადასტურება / Подтверждение эксклюзивности / Exclusivity Confirmation', M, y, 19, true, NAVY);
+  y += 24;
+  const rows: [string, string][] = [
+    ['მისამართი / Адрес / Address', known.address || ''],
+    ['საკადასტრო კოდი / Кадастровый код / Cadastral code', known.cadastral_code || ''],
+    ['სახელი და გვარი / ФИО / Full name', ''],
+    ['პირადი ნომერი / Личный номер / Personal ID number', ''],
+    ['ტელეფონი / Телефон / Phone', ''],
+    ['თარიღი / Дата / Date', ''],
+  ];
+  for (const [label, value] of rows) {
+    y += 68;
+    text(label, M, y - 38, 16, false, GREY);
+    let size = 19;
+    ctx.font = font(size, true);
+    while (size > 12 && ctx.measureText(value).width > W - 2 * M) { size--; ctx.font = font(size, true); }
+    if (value) text(value, M + 4, y - 6, size, true);
+    ctx.fillStyle = LINE; ctx.fillRect(M, y + 4, W - 2 * M, 1.5);
+  }
+  y += 40;
+  const colW = W - 2 * M;
+  (['ka', 'ru', 'en'] as Lang[]).forEach((lang) => {
+    const [title, lines] = confirmText(lang, { address: '', cadastral_code: '', full_name: '', personal_id: '', phone: '', date: '' });
+    text(title, M, y, 19, true, NAVY); y += 30;
+    [lines[1], BLANK_LEAD[lang], ...lines.slice(7, 11)].forEach((s) => {
+      const bullet = s.startsWith('• ');
+      wrap(ctx, bullet ? s.slice(2) : s, colW - (bullet ? 24 : 0), 17).forEach((ln, i) => {
+        if (bullet && i === 0) text('•', M + 4, y, 17);
+        text(ln, M + (bullet ? 24 : 0), y, 17); y += 25;
+      });
+      y += 2;
+    });
+    y += 14;
+  });
+  y += 20;
+  text('ხელმოწერა / Подпись / Signature', M, y, 16, false, GREY);
+  y += 70;
+  ctx.fillStyle = INK; ctx.fillRect(M, y, 480, 1.5);
+  if (y > H - 170) throw new Error('blank does not fit one page');  // keep the guarantee: never silently spill past the footer
+
+  const fy = H - 150;
+  ctx.fillStyle = LINE; ctx.fillRect(M, fy, W - 2 * M, 1.5);
+  text('Rent in Tbilisi · exclusive', M, fy + 34, 15, false, GREY);
+  return makePdf([bytes(canvas.toDataURL('image/jpeg', 0.85))], `Exclusivity confirmation · object #${objectId} · blank`);
 }

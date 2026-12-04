@@ -48,3 +48,17 @@ def test_contract_sent_to_telegram(db, client, monkeypatch):
     name, data, mime = files["document"]
     assert (method, kw["chat_id"], name, mime) == ("sendDocument", 4242, "Contract_rent_RU_01.14.doc", "application/msword")
     assert data.decode("utf-8") == "﻿<p>Договор</p>"
+
+
+def test_blank_pdf_sent_to_telegram(db, client, monkeypatch):
+    from app.telegram import client as tg
+    calls = []
+    monkeypatch.setattr(tg, "call", lambda method, files=None, **kw: calls.append((method, files, kw)) or {"message_id": 1})
+    f = lambda data: {"file": ("exclusive contract blank 5.pdf", data, "application/pdf")}
+    assert client.post("/api/contracts/send-pdf", files=f(b"%PDF-1.4 x"), headers=auth(make_user(db, "agent"))).status_code == 409
+    agent = make_user(db, "agent", tg_id=4242)
+    assert client.post("/api/contracts/send-pdf", files=f(b"<html>"), headers=auth(agent)).status_code == 400
+    r = client.post("/api/contracts/send-pdf", files=f(b"%PDF-1.4 x"), headers=auth(agent))
+    assert r.status_code == 200, r.text
+    (method, files, kw), = calls
+    assert (method, kw["chat_id"], files["document"][0], files["document"][2]) == ("sendDocument", 4242, "exclusive_contract_blank_5.pdf", "application/pdf")

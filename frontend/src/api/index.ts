@@ -257,6 +257,7 @@ export const api = {
     share: (id: number) => http.post<Contract>(`/contracts/${id}/share`),
     esign: (id: number) => http.post<Contract>(`/contracts/${id}/esign`),
     esignCancel: (id: number) => http.post<Contract>(`/contracts/${id}/esign/cancel`),
+    sendFile: (file: File) => { const fd = new FormData(); fd.append('file', file); return http.post<{ ok: boolean }>('/contracts/send-pdf', fd); },
     sendPdf: (id: number) => http.post<{ ok: boolean }>(`/contracts/${id}/send`),
     sendClient: (id: number, to?: string) => http.post<Contract>(`/contracts/${id}/send-client`, { to: to || null }),
     pdf: (id: number, signed = false, version?: number) => fetchBlob(`/contracts/${id}/pdf${version != null ? `?version=${version}` : signed ? '?signed=1' : ''}`),

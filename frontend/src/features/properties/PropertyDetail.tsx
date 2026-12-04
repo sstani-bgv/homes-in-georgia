@@ -11,7 +11,7 @@ import { api, type PublishProgress } from '../../api';
 import { ApiError, itemsOf, mediaUrl, thumbUrl, withKeepalive } from '../../api/client';
 import type { Media, PostFields, Property } from '../../api/types';
 import { FIELD_FILTER, can } from '../../api/types';
-import { tgWebApp, useAuth } from '../../auth/AuthContext';
+import { insideTelegram, tgWebApp, useAuth } from '../../auth/AuthContext';
 import { AiFlagBadges, CopyPhone, DupCheck, ExclusiveConflictBadge, PropertyStatusBadge, Timeline } from '../../components/domain';
 import { errText, useToast } from '../../components/toast';
 import { SimilarList } from '../../components/Similar';
@@ -1287,9 +1287,15 @@ function ExclusiveContract({ p, canEdit, nested }: { p: Property; canEdit: boole
   const blank = useMutation({
     mutationFn: async () => {
       const pdf = await buildBlankExclusivePdf(p.id, { address: p.address, cadastral_code: p.cadastral_code });
+      const name = `exclusive-contract-blank-${p.id}.pdf`;
+      if (insideTelegram()) {  // the webview opens a blob PDF full-screen with no way out: the bot sends it as a file instead
+        await api.contracts.sendFile(new File([pdf], name, { type: 'application/pdf' }));
+        toast(t('Бланк отправлен вам в чат с ботом'));
+        return;
+      }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
-      a.download = `exclusive-contract-blank-${p.id}.pdf`;
+      a.download = name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     },
