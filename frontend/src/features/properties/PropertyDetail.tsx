@@ -1286,7 +1286,7 @@ function ExclusiveContract({ p, canEdit, nested }: { p: Property; canEdit: boole
   const up = useMutation({ mutationFn: (file: File) => api.properties.uploadContract(p.id, file), onSuccess: (r) => { set(r); toast(t('Договор загружен')); }, onError: (e) => toast(errText(e), true) });
   const blank = useMutation({
     mutationFn: async () => {
-      const pdf = await buildBlankExclusivePdf(p.id, { address: p.address, cadastral_code: p.cadastral_code });
+      const pdf = await buildBlankExclusivePdf(p.id, { address: p.address, cadastral_code: p.cadastral_code, owner_name: p.owner_name, owner_phone: p.owner_phone });
       const name = `exclusive-contract-blank-${p.id}.pdf`;
       if (insideTelegram()) {  // the webview opens a blob PDF full-screen with no way out: the bot sends it as a file instead
         await api.contracts.sendFile(new File([pdf], name, { type: 'application/pdf' }));

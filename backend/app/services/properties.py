@@ -1672,6 +1672,7 @@ def sign_view(db: Session, token: str) -> dict:
     p = _signable(db, token)
     owner = db.get(Owner, p.owner_id) if p.owner_id else None
     c = contract(db, p.id)
+    c = c if c and c.uploaded_by is None else None  # David 12-04: a paper scan the agent uploaded doesn't stop the owner e-signing
     d = p.sign_draft or {}
     return {"id": p.id, "address": p.address or "", "cadastral_code": p.cadastral_code or "",
             "owner_name": owner and owner.name or "", "owner_phone": owner and owner.phone or "",
@@ -1695,7 +1696,7 @@ def _set_draft(db: Session, p: Property, **kv) -> dict:
 def save_sign_draft(db: Session, token: str, data: dict) -> dict:
     """What he typed: only the known text fields (trimmed) and the picked NAPR application."""
     p = _signable(db, token, lock=True)
-    if contract(db, p.id):
+    if _esigned(db, p.id):
         raise DomainError("already_signed", "Договор уже подписан")
     kv = {k: str(data[k] or "").strip()[:2000 if k == "extract_url" else 200] for k in DRAFT_TEXT if k in data}
     if "registry_app" in data:
@@ -1707,7 +1708,7 @@ def draft_extract(db: Session, token: str, pdf: bytes, name: str, url: str = "")
     """The extract he gave (by its link or as the PDF): kept in private storage, the code and fields read from it."""
     from app.services import registry
     p = _signable(db, token, lock=True)
-    if contract(db, p.id):
+    if _esigned(db, p.id):
         raise DomainError("already_signed", "Договор уже подписан")
     if len(pdf) > MAX_OWNER_DOC or not pdf.startswith(b"%PDF"):
         raise DomainError("bad_file", "Выписка — PDF до 15 МБ")
@@ -1722,7 +1723,7 @@ def draft_extract(db: Session, token: str, pdf: bytes, name: str, url: str = "")
 def draft_id_doc(db: Session, token: str, name: str, content: bytes) -> dict:
     """The passport / ID photo: checked like the signing upload, kept privately until he signs."""
     p = _signable(db, token, lock=True)
-    if contract(db, p.id):
+    if _esigned(db, p.id):
         raise DomainError("already_signed", "Договор уже подписан")
     ext = _check_owner_doc(OWNER_ID_DOC, name, content)
     old = (p.sign_draft or {}).get("id_doc_file")
@@ -1742,7 +1743,7 @@ def sign_contract(db: Session, token: str, data: dict, pdf: bytes, ip: str | Non
     """The owner confirmed and signed: his PDF (built in the browser, hig-sign style) becomes the object's contract.
     docs: {OWNER_ID_DOC: (name, bytes), REGISTRY_EXTRACT: (name, bytes)} — both required, kept private."""
     p = _signable(db, token, lock=True)
-    if contract(db, p.id):
+    if _esigned(db, p.id):
         raise DomainError("already_signed", "Договор уже подписан")
     f = {k: str(data.get(k) or "").strip()[:200] for k in ("full_name", "personal_id", "phone", "cadastral_code")}
     if not (f["full_name"] and f["personal_id"] and f["phone"]):
@@ -1806,6 +1807,12 @@ def registry_app(db: Session, pid: int) -> dict | None:
 
 def contract(db: Session, pid: int) -> PropertyMedia | None:
     return db.scalars(select(PropertyMedia).where(PropertyMedia.property_id == pid, PropertyMedia.kind == CONTRACT)).first()
+
+
+def _esigned(db: Session, pid: int) -> bool:
+    """The current contract was signed by the owner himself (uploaded_by None); an agent's uploaded scan is replaced by it."""
+    c = contract(db, pid)
+    return c is not None and c.uploaded_by is None
 
 
 def no_esign(db: Session, pid: int):

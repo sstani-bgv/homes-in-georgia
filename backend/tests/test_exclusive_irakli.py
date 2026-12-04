@@ -245,3 +245,21 @@ def test_owner_can_still_esign_after_no_esign_promise(db, client, sent):
     assert properties.contract(db, p.id)
     job = db.query(Job).filter_by(kind="contract_promise", ref=str(p.id)).one()
     assert worker.run_job(db, job) == "stale" and not any("не загружен" in a[1] for a in sent.of("prop_event"))
+
+
+def test_owner_esign_replaces_an_uploaded_paper_scan(db, client, sent):
+    """David 12-04 (290545): paper scan uploaded, the owner e-signs later → the e-signed PDF is the contract."""
+    ag = make_user(db, "agent", "Гиорги")
+    p = _ready(db, ag, "ss1", address="Пекини 1")
+    p.is_exclusive = True
+    db.commit()
+    properties.upload_contract(db, p.id, "c.pdf", PDF, ag)
+    token = properties.out(db, p, ag, full=True)["exclusive_sign_token"]
+    assert client.get(f"/api/public/exclusive/{token}").json()["signed_at"] is None  # the page still lets him sign
+    form = {"full_name": "Гиорги Беридзе", "personal_id": "01001012345", "phone": "+995 555 12 34 56", "consent": "true"}
+    files = {"file": ("c.pdf", PDF + b" esigned"), "id_doc": ("passport.jpg", b"\xff\xd8\xff\xe0x"), "extract": ("e.pdf", PDF)}
+    assert client.post(f"/api/public/exclusive/{token}", data=form, files=files).status_code == 200
+    db.expire_all()
+    c = properties.contract(db, p.id)
+    assert c.uploaded_by is None and db.query(properties.PropertyMedia).filter_by(property_id=p.id, kind=properties.CONTRACT).count() == 1
+    assert client.post(f"/api/public/exclusive/{token}", data=form, files=files).json()["code"] == "already_signed"

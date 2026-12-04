@@ -203,7 +203,7 @@ const BLANK_LEAD: Record<Lang, string> = {
 
 /** «Скачать бланк договора»: ONE A4 page (David 12-04). Each field once with a ka / ru / en label, known values prefilled,
  * the rest left to write by hand; the confirmation text stays in three languages, compact. Same legal text as confirmText. */
-export async function buildBlankExclusivePdf(objectId: number, known: { address?: string | null; cadastral_code?: string | null }): Promise<Uint8Array> {
+export async function buildBlankExclusivePdf(objectId: number, known: { address?: string | null; cadastral_code?: string | null; owner_name?: string | null; owner_phone?: string | null }): Promise<Uint8Array> {
   await Promise.race([
     Promise.all(['400', '700'].flatMap((w) => [document.fonts.load(`${w} 19px Montserrat`, 'Договор'), document.fonts.load(`${w} 19px "Noto Sans Georgian"`, 'ხელშეკრულება')])),
     new Promise((r) => setTimeout(r, 4000)),
@@ -224,9 +224,9 @@ export async function buildBlankExclusivePdf(objectId: number, known: { address?
   const rows: [string, string][] = [
     ['მისამართი / Адрес / Address', known.address || ''],
     ['საკადასტრო კოდი / Кадастровый код / Cadastral code', known.cadastral_code || ''],
-    ['სახელი და გვარი / ФИО / Full name', ''],
+    ['სახელი და გვარი / ФИО / Full name', known.owner_name || ''],
     ['პირადი ნომერი / Личный номер / Personal ID number', ''],
-    ['ტელეფონი / Телефон / Phone', ''],
+    ['ტელეფონი / Телефон / Phone', known.owner_phone || ''],
     ['თარიღი / Дата / Date', ''],
   ];
   for (const [label, value] of rows) {
