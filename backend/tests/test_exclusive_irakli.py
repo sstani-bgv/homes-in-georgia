@@ -207,3 +207,22 @@ def test_no_esign_promise_reminds_the_agent_after_24h_only_without_contract(db, 
     n = len(sent.of("prop_event"))
     assert worker.run_job(db, due(q.id)) == "stale" and len(sent.of("prop_event")) == n
     assert properties.out(db, q, ag, full=True)["no_esign"] is None  # the promise is cleared
+
+
+def test_operator_approves_while_dups_wait_and_the_contract_step_counts(db, client, sent):
+    """Irakli / operator 12-04: the request may be decided by an operator even while the dup gate is «waiting»; once approved
+    the card's missing list has no contract (only the owner's documents, a separate rule) and sending asks for those only."""
+    ag, nino = make_user(db, "agent", "Sergi"), make_user(db, "operator", "Нино")
+    p = _ready(db, ag, "ss1", address="Пекини 1")
+    p.is_exclusive = True
+    db.commit()
+    w = client.post(f"/api/properties/{p.id}/exclusive-no-esign", data={"reason": "собственник за границей"}, headers=auth(ag)).json()["no_esign"]
+    row = properties.no_esign(db, p.id)
+    row.payload = {**(row.payload or {}), "dups": {"state": "waiting", "items": [], "n": 1, "deadline": None}}
+    db.commit()
+    r = client.post(f"/api/change-requests/{w['id']}/decide", json={"approve": True}, headers=auth(nino))
+    assert r.status_code == 200 and r.json()["status"] == "approved", r.text
+    card = client.get(f"/api/properties/{p.id}", headers=auth(ag)).json()
+    assert "эксклюзивный договор (PDF)" not in card["missing"] and card["no_esign"]["status"] == "approved"
+    db.expire_all()
+    assert _code(db, p.id, ag)[0] == "no_owner_docs"  # the owner documents are their own rule; the contract no longer blocks

@@ -65,7 +65,9 @@ export function DupsGate({ d }: { d?: Gate | null }) {
   );
 }
 
-export function RequestRow({ r, link = (id: number) => `/objects/${id}`, showObject = true }: { r: ChangeRequest; link?: (id: number) => string; showObject?: boolean }) {
+/** The operator's «Одобрить / Отклонить» of a pending request (also on the exclusive block of the card, David 12-04:
+ * the operator saw «ждёт решения оператора» there and no buttons). Another operator decides the own request. */
+export function DecideBar({ r }: { r: { id: number; status: string; requested_by?: { id: number | null } | null } }) {
   const { isStaff, user } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
@@ -78,6 +80,18 @@ export function RequestRow({ r, link = (id: number) => `/objects/${id}`, showObj
     },
     onError: (e) => toast(errText(e), true),
   });
+  return isStaff && r.status === 'pending' && r.requested_by?.id === user?.id ? <div className="muted" style={{ fontSize: 12 }}>{t('Свой запрос решает другой оператор')}</div>
+    : isStaff && r.status === 'pending' ? (
+      <div className="row row-wrap gap-sm">
+        <Button size="sm" variant="ok" loading={decide.isPending && decide.variables} onClick={() => decide.mutate(true)}><Check size={14} />{t('Одобрить')}</Button>
+        <Input value={comment} placeholder={t('Комментарий агенту (нужен для отказа)')} onChange={(e) => setComment(e.target.value)} style={{ maxWidth: 320 }} />
+        <Button size="sm" variant="danger" disabled={!comment.trim()} loading={decide.isPending && !decide.variables} onClick={() => decide.mutate(false)}><X size={14} />{t('Отклонить')}</Button>
+      </div>
+    ) : null;
+}
+
+export function RequestRow({ r, link = (id: number) => `/objects/${id}`, showObject = true }: { r: ChangeRequest; link?: (id: number) => string; showObject?: boolean }) {
+  const { isStaff } = useAuth();
   return (
     <div className="list-row col gap-sm" style={{ alignItems: 'stretch' }}>
       <div className="row row-between row-wrap gap-sm">
@@ -99,14 +113,8 @@ export function RequestRow({ r, link = (id: number) => `/objects/${id}`, showObj
         {r.scan_url && <a href={mediaUrl(r.scan_url)} target="_blank" rel="noreferrer"><FileText size={14} /> {t('скан договора')}</a>}
         <DupsGate d={r.dups} />
       </div>
-      {isStaff && r.status === 'pending' && r.requested_by?.id === user?.id ? <div className="muted" style={{ fontSize: 12 }}>{t('Свой запрос решает другой оператор')}</div>
-        : isStaff && r.status === 'pending' ? (
-        <div className="row row-wrap gap-sm">
-          <Button size="sm" variant="ok" loading={decide.isPending && decide.variables} onClick={() => decide.mutate(true)}><Check size={14} />{t('Одобрить')}</Button>
-          <Input value={comment} placeholder={t('Комментарий агенту (нужен для отказа)')} onChange={(e) => setComment(e.target.value)} style={{ maxWidth: 320 }} />
-          <Button size="sm" variant="danger" disabled={!comment.trim()} loading={decide.isPending && !decide.variables} onClick={() => decide.mutate(false)}><X size={14} />{t('Отклонить')}</Button>
-        </div>
-      ) : r.status === 'pending' ? <div className="muted" style={{ fontSize: 12 }}>{t('Ждёт решения оператора')}</div> : null}
+      <DecideBar r={r} />
+      {!isStaff && r.status === 'pending' && <div className="muted" style={{ fontSize: 12 }}>{t('Ждёт решения оператора')}</div>}
     </div>
   );
 }
