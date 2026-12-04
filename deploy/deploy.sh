@@ -11,6 +11,10 @@ C="docker compose -f deploy/docker-compose.yml -f deploy/server.yml --env-file .
 mkdir -p /opt/homes-backups/predeploy
 $C exec -T db pg_dump -U homes -Fc homes > /opt/homes-backups/predeploy/db-$(date +%F-%H%M).dump
 ls -t /opt/homes-backups/predeploy/db-*.dump | tail -n +11 | xargs -r rm -f   # keep the last 10 (~60 MB each)
+# keep the running containers' logs: `up -d` recreates them and docker drops their logs (30 days; never fails the deploy)
+mkdir -p /var/log/homes-containers
+{ $C logs --timestamps --no-color 2>&1 | gzip > "/var/log/homes-containers/$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD).log.gz"; } || true
+find /var/log/homes-containers -name '*.log.gz' -mtime +30 -delete || true
 git merge -q --ff-only "${1:-origin/main}"   # autodeploy passes the tested commit
 GIT_COMMIT=$(git rev-parse --short HEAD) $C up -d --build
 for i in $(seq 1 30); do
