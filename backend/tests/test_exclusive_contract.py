@@ -235,3 +235,14 @@ def test_sign_page_draft(db, client, monkeypatch):
     assert properties.registry_app(db, p.id)["app_id"] == "77"
     assert client.get(base).json()["draft"] is None
     assert client.put(f"{base}/draft", json={"full_name": "x"}).status_code >= 400
+
+
+def test_require_status_message_is_russian():
+    from types import SimpleNamespace
+    from app.services import properties as P
+    with pytest.raises(DomainError) as e:
+        P._require_status(SimpleNamespace(status="review"), "media_uploaded")
+    assert e.value.code == "bad_status" and e.value.message == "Объект уже на модерации"
+    with pytest.raises(DomainError) as e:
+        P._require_status(SimpleNamespace(status="published"), "media_uploaded")
+    assert "опубликован" in e.value.message and "expected" not in e.value.message

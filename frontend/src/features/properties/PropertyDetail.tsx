@@ -454,6 +454,8 @@ function PostGeneratorStep({ p, canEdit }: { p: Property; canEdit: boolean }) {
   const done = rooms.filter((r) => checklist[r] || media.some((m) => m.room === r)).length;
   const roomsOn = p.room_picker !== false;
   const missing = p.missing || [];
+  const asking = useRef(false);
+  const canSubmit = ['media_uploaded', 'returned', 'shoot_scheduled'].includes(p.status);  // backend submit_for_review statuses
   const dirty = Object.keys(genDiff(ctl.confirmed, f)).length > 0 || saveState.saving;
   const failed = !!saveState.error && !saveState.saving && dirty;
   const ro = !canEdit;
@@ -589,14 +591,16 @@ function PostGeneratorStep({ p, canEdit }: { p: Property; canEdit: boolean }) {
       {canEdit && (
         <>
           {(p.missing_owner_docs || []).length > 0 && <div className="alert alert-info" style={{ display: 'block' }}>{t('Не забудьте загрузить документы собственника:')} <b>{(p.missing_owner_docs || []).join(', ')}</b></div>}
-          {missing.length > 0 && !dirty && <div className="alert alert-warn" style={{ display: 'block' }}>{t('Чтобы отправить, заполните:')} <b>{missing.join(', ')}</b></div>}
-          {fewPhotos(media) && <div className="alert alert-warn" style={{ display: 'block' }}>{fewPhotos(media)}</div>}
-          <Button size="lg" variant="ok" disabled={!!fewPhotos(media) || missing.length > 0 || dirty} loading={submit.isPending}
+          {canSubmit && missing.length > 0 && !dirty && <div className="alert alert-warn" style={{ display: 'block' }}>{t('Чтобы отправить, заполните:')} <b>{missing.join(', ')}</b></div>}
+          {canSubmit && fewPhotos(media) && <div className="alert alert-warn" style={{ display: 'block' }}>{fewPhotos(media)}</div>}
+          {canSubmit && <Button size="lg" variant="ok" disabled={!!fewPhotos(media) || missing.length > 0 || dirty} loading={submit.isPending}
             onClick={async () => {
-              if (await confirm(t('Отправить объект на модерацию? Пост, фото и видео больше нельзя будет менять.'))) submit.mutate();
+              if (asking.current || submit.isPending) return;  // a double tap opened two dialogs → the second submit hit «already in review»
+              asking.current = true;
+              try { if (await confirm(t('Отправить объект на модерацию? Пост, фото и видео больше нельзя будет менять.'))) submit.mutate(); } finally { asking.current = false; }
             }}>
             <Send size={18} />{t('Отправить на модерацию')}
-          </Button>
+          </Button>}
         </>
       )}
     </div>

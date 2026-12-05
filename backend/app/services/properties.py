@@ -104,9 +104,17 @@ def _require_media_editable(p: Property, actor: User, live: bool = False, docs: 
         raise DomainError("submitted", "the object is with the operator: media and checklist are read-only", 409)
 
 
+STATUS_RU = {
+    "new": "новый", "taken": "взят в работу", "call_failed": "не дозвонились", "owner_confirmed": "собственник подтвердил",
+    "agent_marked": "ответил агент", "shoot_scheduled": "съёмка назначена", "media_uploaded": "фото загружены",
+    "review": "на модерации", "returned": "возвращён агенту", "published": "опубликован", "rented": "сдан", "archived": "в архиве",
+}
+
+
 def _require_status(p: Property, *allowed: str):
     if p.status not in allowed:
-        raise DomainError("bad_status", f"object is {p.status}, expected one of {allowed}")
+        msg = "Объект уже на модерации" if p.status == "review" else f"Действие недоступно в статусе «{STATUS_RU.get(p.status, p.status)}»"
+        raise DomainError("bad_status", msg)
 
 
 def _status(db: Session, p: Property, status: str, actor: User | None, action: str | None = None, **data):
